@@ -72,4 +72,7 @@ def compute_rhat_rank_normalized(chains: np.ndarray) -> np.ndarray:
     var_hat = (n2 - 1) / n2 * W + B / n2
     rhat = np.sqrt(var_hat / W)
     rhat = np.where(np.isfinite(rhat), rhat, np.ones_like(rhat))
+    # Finite-sample effects can produce slightly < 1 values even for identical chains.
+    # By definition, R-hat should be >= 1, so we clamp for stability/interpretability.
+    rhat = np.maximum(rhat, 1.0)
     return rhat
