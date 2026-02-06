@@ -1,150 +1,198 @@
-# DiffMCMC: Scaling Exact Inference with Generative AI
+# DiffMCMC
 
-> **"What if your MCMC sampler could teleport across the galaxy, but land with mathematical precision every time?"**
+> Give your sampler a wormhole drive. Keep Metropolis-Hastings as the flight controller.
 
-**DiffMCMC** is a next-generation Bayesian inference library that combines the creativity of **Flow Matching** (Generative AI) with the rigor of **Exact Metropolis-Hastings**. It allows you to model complex, high-dimensional posteriors by using a neural network as a "global teleporter," proposing massive jumps between disconnected modes while guaranteeing asymptotic correctness.
+**DiffMCMC** is a Bayesian inference library that pairs a learned **flow-matching** global proposal with an **(optionally) exact** Metropolis-Hastings correction. The result is a sampler that can **hop between modes** instead of politely vibrating inside one.
 
----
-
-## 🚀 The Big Idea
-
-Standard MCMC (HMC, NUTS) is like walking in the dark: you take small steps to avoid falling off a cliff. 
-**DiffMCMC** turns the lights on.
-
-1.  **The Brain (Global Proposal)**: We train a **Continuous Normalizing Flow (rectified flow)** to learn the shape of your target distribution. It learns to transport particles from a simple prior (Gaussian) directly to the high-probability regions of your complex posterior.
-2.  **The Guardrail (Exact Correction)**: Neural networks aren't perfect. To ensure we don't introduce bias, we wrap this generative model in a **Metropolis-Hastings** step.
-3.  **The Innovation (Deterministic Trace)**: Normally, calculating the exact acceptance probability for a flow is too slow ($O(D^3)$). We use a novel **Fixed-Noise Hutchinson Estimator** that makes it $O(D)$, allowing it to scale to thousands of dimensions without losing exactness.
+If you've ever watched HMC/NUTS do immaculate local exploration and then absolutely refuse to cross the energy desert, this is for you.
 
 ---
 
-## 🛠️ The Pipeline
-
-How it works under the hood:
+## What It Does (In One Diagram)
 
 ```mermaid
 graph LR
-    A[Current State x] -->|Standard Kernel| B(Local Exploration)
-    A -->|p_global| C{Global Jump?}
-    C -- Yes --> D[Neural Flow v_theta]
-    D -->|ODE Solve| E[Proposed x']
-    E -->|Exact MH Ratio| F{Accept?}
-    F -- Yes --> G[New Mode!]
+    A[Current state x] -->|Local kernel| B[Local exploration]
+    A -->|p_global| C{Global jump?}
+    C -- Yes --> D[Flow proposal q_phi]
+    D -->|ODE solve| E[Proposed x']
+    E -->|MH / delayed-acceptance| F{Accept?}
+    F -- Yes --> G[New state]
     F -- No --> A
 ```
 
--   **Local Kernel**: Keeps exploring the details of the current mode (RWM, MALA).
--   **Global Kernel**: Occasionally activates the flow model to propose a jump to a completely different mode.
--   **Training**: The flow model can be trained offline or during warmup; it should be frozen before sampling for valid diagnostics.
+- **Local kernel**: RWM, MALA (good at details, bad at long-distance relationships).
+- **Global proposal**: a continuous normalizing flow (rectified flow / flow matching) that learns where probability mass lives.
+- **Correction step**: MH (plus optional delayed-acceptance) to control bias.
+
+For more detail, see `DESIGN.md`.
 
 ---
 
-## ✅ Guarantees & Inference Modes
+## Features (The Practical Ones)
 
-DiffMCMC exposes explicit inference modes with contracts and warnings:
+- **Mixture-kernel MH**: local moves + occasional global "teleport" proposals.
+- **Flow proposals**: `FlowProposal` with deterministic Hutchinson noise (for deterministic `log q(x)` when configured).
+- **Inference modes**: explicit `exact | approx | pseudo_marginal` contracts with warnings and optional strictness.
+- **Config-driven runner**: `diffmcmc-run --config ...` writes standardized artifacts for experiments.
+- **Diagnostics**: ESS, rank-normalized R-hat (multi-chain).
 
-- **exact**: Delayed-acceptance with an exact proposal density. Requires a deterministic log density, a valid integration grid, and an exact evaluation of `log q(x)` (e.g. exact trace + optional discrete logdet). If conditions are not met, the sampler warns and falls back to **approx** unless `strict_exactness=True`.
-- **pseudo_marginal**: Requires an *unbiased* estimator of `q(x)` with auxiliary randomness. This is not yet provided by `FlowProposal` and will warn/fall back.
-- **approx**: Uses approximate `log q` (cheap solvers / trace estimators). Fast, but biased.
+---
 
-For multi-chain runs, adaptation and flow training are restricted to warmup to preserve stationarity in the sampling phase.
+## Quickstart
 
-## ⚡ Quickstart
+### Requirements
 
-Install in seconds:
+- Python 3.11+ (repo is currently running on Python 3.12)
+- PyTorch 2.x
+
+### Install (editable)
 
 ```bash
-pip install -e .
+python3 -m pip install -e .
 ```
 
-Solve a multimodal problem in 20 lines of code:
+Dev tools:
+
+```bash
+python3 -m pip install -e ".[dev]"
+```
+
+### Try It (No API Reading Required)
+
+```bash
+python3 examples/demo_mog.py
+diffmcmc-run --config configs/mog.toml
+```
+
+### Use as a Library (Minimal)
 
 ```python
 import torch
-from diffmcmc.core.mh import DiffusionMH
 from diffmcmc.core.kernels import RWMKernel
+from diffmcmc.core.mh import DiffusionMH
 from diffmcmc.proposal.flow import FlowProposal
 
-# 1. Define your Target (e.g., a simple bimodal distribution)
-def log_prob_fn(x):
-    # Two modes at -5 and +5
-    return torch.logsumexp(torch.stack([
-        -0.5 * (x - 5)**2, 
-        -0.5 * (x + 5)**2
-    ]), dim=0).sum()
+def log_prob_fn(x: torch.Tensor) -> torch.Tensor:
+    # Two 1D modes at -5 and +5 (written as a torch op to keep it differentiable-friendly)
+    return torch.logsumexp(
+        torch.stack([-0.5 * (x - 5) ** 2, -0.5 * (x + 5) ** 2]),
+        dim=0,
+    ).sum()
 
-# 2. Initialize the Global Teleporter (Flow)
-# deterministic_trace=True makes log_q deterministic; exactness also depends on solver fidelity.
 flow = FlowProposal(dim=2, deterministic_trace=True)
 
-# 3. Initialize the Sampler
 sampler = DiffusionMH(
     log_prob_fn=log_prob_fn,
     dim=2,
     local_kernel=RWMKernel(scale=1.0),
     global_proposal=flow,
-    p_global=0.2  # Try a global jump 20% of the time
+    p_global=0.2,
+    inference_mode="approx",   # start here; see "Inference Modes" below
+    strict_exactness=False,
 )
 
-# 4. Run!
-samples, stats = sampler.run(
-    initial_x=torch.zeros(2), 
-    num_steps=5000
-)
-
-print(f"Global Acceptance Rate: {stats['accept_global'] / stats['attempts_global']:.2%}")
+chain, stats = sampler.run(initial_x=torch.zeros(2), num_steps=2_000, warmup=200)
+print(stats)
 ```
 
 ---
 
-## 🔬 Real-World Application: Photonic Thin-Films
+## A Tiny UI Tour (2 Examples)
 
-We don't just solve toy problems. `DiffMCMC` is used to invert physical simulations.
+### Example 1: The CLI Runner (progress bar + artifacts)
 
-**The Challenge**: Given a light spectrum reflected off a multi-layer material, can you determine the thickness of every microscopic layer?
-**The Problem**: The solution space is riddled with "fake" local minima. Standard solvers get stuck.
-**The DiffMCMC Solution**:
-
--   **Input**: Noisy Reflection Spectrum (Blue Line).
--   **Task**: Infer 10-layer thicknesses.
--   **Result**: The sampler jumps between valid configurations, recovering the true structure where baselines fail.
-
-![Photonic Results](paper/figures/photonic_results.png)
-
-*(See `examples/run_photonic_inference.py` for the full code)*
-
----
-
-## 📦 Features
-
--   **Rectified Flow Matching**: State-of-the-art straight-path transport.
--   **Hutchinson Trace Estimator**: Linear scaling with dimension ($O(D)$).
--   **Diagnostics**: Geyer ESS, rank-normalized R-hat, and regression tests for delayed-acceptance balance.
-
----
-
-## 🧰 Config-Driven Runs
-
-Run experiments from a config and store standardized logs:
+Run:
 
 ```bash
 diffmcmc-run --config configs/mog.toml
 ```
 
-The runner saves `config.json`, `stats.json`, and chain arrays under `runs/`.
-For multi-chain runs it also writes `diagnostics.json` with R-hat summaries.
--   **PyTorch Native**: Fully differentiable, GPU accelerated.
+What the "UI" looks like in practice (tqdm progress + your run folder filling up):
+
+```text
+Sampling: 100%|██████████| 60/60 [00:00<00:00, 75.66it/s]
+
+runs/
+  YYYYMMDD_HHMMSS_mog_demo/
+    config.json
+    stats.json
+    chain.npy              # if num_chains=1
+    chains.npy             # if num_chains>1
+    diagnostics.json       # if num_chains>1 (R-hat summaries)
+```
+
+### Example 2: What You See When It Works (mode-jumping + a real inverse problem)
+
+MoG trace showing cross-mode movement (toy, but brutally diagnostic):
+
+![MoG Trace](paper/figures/mog_trace.png)
+
+Photonic thin-film inversion (not a toy):
+
+![Photonic Results](paper/figures/photonic_results.png)
+
+See `examples/demo_mog.py` and `examples/run_photonic_inference.py`.
 
 ---
 
-## 🤝 Contributing
+## Inference Modes (Read This Before You Claim “Exact”)
 
-We welcome explorers!
-1.  Fork it.
-2.  Create your feature branch (`git checkout -b feature/TeleporterUpgrade`).
-3.  Commit your changes.
-4.  Push to the branch.
-5.  Open a Pull Request.
+DiffMCMC treats inference mode as a *contract*.
+
+| Mode | What you get | What you must provide | What can go wrong |
+| --- | --- | --- | --- |
+| `approx` | Fast sampling, best effort mixing | Nothing special | Biased if `log q` is approximate (by design). |
+| `exact` | Delayed-acceptance MH using `log_prob_cheap` + `log_prob_exact` | A proposal that implements `log_prob_exact` (and ideally `log_prob_cheap`) | If exactness conditions are not met, DiffMCMC warns and can fall back to `approx` (or raise if `strict_exactness=True`). |
+| `pseudo_marginal` | Correctness with stochastic proposal density estimates | `proposal.log_prob_unbiased` | `FlowProposal` does not implement this today, so it warns and falls back. |
+
+Exactness notes for `FlowProposal`:
+- `deterministic_trace=True` makes the Hutchinson noise a deterministic function of `x`.
+- Integration grid consistency matters (step size divisibility is enforced/adjusted by default).
+- High-dimensional "exact" density still uses estimators and may emit warnings via `proposal.exactness_report()`.
+
+If you want the sampler to **refuse** to run in a non-conforming mode, set `strict_exactness=True`.
 
 ---
 
-*Built with probability and <3 by Antigravity.*
+## Config-Driven Runs
+
+You can drive experiments via TOML (see `configs/mog.toml`):
+
+```bash
+diffmcmc-run --config configs/mog.toml
+```
+
+The runner writes run artifacts (`config.json`, `stats.json`, and `.npy` chains) under `runs/` (or `--output-dir`).
+
+CLI notes:
+- Targets supported by the CLI today: `mog`, `banana`, `gaussian` (see `diffmcmc/cli.py`).
+- Global proposal supported by the CLI today: `flow` (see `diffmcmc/cli.py`).
+
+---
+
+## Benchmarks, Tests, and Internals
+
+- Benchmarks report: `benchmarks/REPORT.md`
+- Run benchmarks: `python3 benchmarks/run_benchmarks.py`
+- Run tests: `scripts/test.sh` (or `PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 python3 -m pytest`)
+- Design notes: `DESIGN.md`
+
+---
+
+## Contributing
+
+PRs welcome. Keep it simple:
+
+1. Add/adjust tests under `tests/`.
+2. Include a short benchmark note if you change performance-critical code.
+
+---
+
+## License
+
+MIT (see `pyproject.toml`).
+
+---
+
+Built with probability (and an unreasonable love of detailed balance).
