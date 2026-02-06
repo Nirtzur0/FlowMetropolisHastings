@@ -18,9 +18,8 @@ class AbstractKernel(abc.ABC):
         Returns:
              proposed_x: (D,) Tensor
              log_q_ratio: log q(x|x') - log q(x'|x) (backward - forward)
-             correction: Any other MH correction term (usually 0 for symmetric)
         """
-        pass
+        raise NotImplementedError
 
 class RWMKernel(AbstractKernel):
     """Random Walk Metropolis Kernel with isotropic Gaussian proposal."""
@@ -54,9 +53,9 @@ class MALAKernel(AbstractKernel):
         dt = self.step_size ** 2
         # x' = x + (dt/2) * grad + sqrt(dt) * z
         noise = torch.randn_like(current_x)
-        if torch.isnan(grad).any():
-             # Fallback if gradient explodes?
-             grad = torch.zeros_like(grad)
+        if not torch.isfinite(grad).all():
+            # Fallback if gradient explodes (NaN/Inf).
+            grad = torch.zeros_like(grad)
              
         mean_forward = x + (dt / 2) * grad
         proposed_x = mean_forward + self.step_size * noise
@@ -67,9 +66,9 @@ class MALAKernel(AbstractKernel):
         lp_p = log_prob_fn(xp)
         grad_p = torch.autograd.grad(lp_p, xp)[0]
         
-        if torch.isnan(grad_p).any():
-             # Fallback
-             grad_p = torch.zeros_like(grad_p)
+        if not torch.isfinite(grad_p).all():
+            # Fallback if gradient explodes (NaN/Inf).
+            grad_p = torch.zeros_like(grad_p)
 
         mean_backward = xp + (dt / 2) * grad_p
         
@@ -80,4 +79,3 @@ class MALAKernel(AbstractKernel):
         log_q_bwd = -torch.sum((current_x - mean_backward)**2) / (2 * dt)
         
         return proposed_x, log_q_bwd - log_q_fwd
-
