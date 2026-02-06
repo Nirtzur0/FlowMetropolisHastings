@@ -1,13 +1,17 @@
-import torch
-import numpy as np
-from tqdm import tqdm
+from __future__ import annotations
+
+import time
 from dataclasses import dataclass
-from diffmcmc.core.kernels import AbstractKernel
+from typing import Any, Callable, Optional, Tuple, Dict
+
+import numpy as np
+import torch
+from tqdm import tqdm
+
 from diffmcmc.core.acceptance import delayed_acceptance_log_r1, delayed_acceptance_log_r2
 from diffmcmc.core.inference import InferenceMode, validate_inference_mode
+from diffmcmc.core.kernels import AbstractKernel
 from diffmcmc.diagnostics.metrics import compute_ess
-from typing import Callable, Optional, Tuple, Dict, Any
-import time
 
 @dataclass
 class SamplerState:
@@ -44,6 +48,13 @@ class DiffusionMH:
         self.inference_report = None
         self._log_prob_cheap_fn = None
         self._log_prob_exact_fn = None
+
+    def _as_scalar_tensor(self, value: Any, *, device: torch.device, dtype: torch.dtype) -> torch.Tensor:
+        if isinstance(value, torch.Tensor):
+            t = value
+        else:
+            t = torch.tensor(float(value))
+        return t.to(device=device, dtype=dtype).reshape(())
         
     def _validate_inference_mode(self) -> None:
         if self._inference_validated:
@@ -69,7 +80,11 @@ class DiffusionMH:
             torch.manual_seed(seed)
             np.random.seed(seed)
         current_x = initial_x.to(self.device)
-        current_lp = self.log_prob_fn(current_x)
+        current_lp = self._as_scalar_tensor(
+            self.log_prob_fn(current_x),
+            device=current_x.device,
+            dtype=current_x.dtype,
+        )
         cache = {
             "log_q_cheap": None,
             "log_q_exact": None
@@ -100,21 +115,20 @@ class DiffusionMH:
                     proposed_x = proposed_x.to(current_x.device)
 
                 proposed_lq_cheap = self._log_prob_cheap_fn(proposed_x.unsqueeze(0)).squeeze(0)
-                proposed_lp = self.log_prob_fn(proposed_x)
+                proposed_lp = self._as_scalar_tensor(
+                    self.log_prob_fn(proposed_x),
+                    device=current_x.device,
+                    dtype=current_x.dtype,
+                )
 
                 if cache["log_q_cheap"] is None:
                     cache["log_q_cheap"] = self._log_prob_cheap_fn(current_x.unsqueeze(0)).squeeze(0)
                 current_lq_cheap = cache["log_q_cheap"]
 
-                log_r1 = delayed_acceptance_log_r1(
-                    float(current_lp),
-                    float(proposed_lp),
-                    float(current_lq_cheap),
-                    float(proposed_lq_cheap),
-                )
-                log_alpha_1 = min(0.0, log_r1)
+                log_r1 = delayed_acceptance_log_r1(current_lp, proposed_lp, current_lq_cheap, proposed_lq_cheap)
+                log_alpha_1 = torch.minimum(log_r1, torch.zeros_like(log_r1))
 
-                if torch.log(torch.rand(1, device=self.device)) < log_alpha_1:
+                if torch.log(torch.rand((), device=current_x.device)) < log_alpha_1:
                     stats["accept_global_stage1"] += 1
                     info["stage1_accepted"] = True
 
@@ -123,15 +137,10 @@ class DiffusionMH:
                         cache["log_q_exact"] = self._log_prob_exact_fn(current_x.unsqueeze(0)).squeeze(0)
                     current_lq_exact = cache["log_q_exact"]
 
-                    log_r2 = delayed_acceptance_log_r2(
-                        float(current_lq_exact),
-                        float(proposed_lq_exact),
-                        float(current_lq_cheap),
-                        float(proposed_lq_cheap),
-                    )
-                    log_alpha_2 = min(0.0, log_r2)
+                    log_r2 = delayed_acceptance_log_r2(current_lq_exact, proposed_lq_exact, current_lq_cheap, proposed_lq_cheap)
+                    log_alpha_2 = torch.minimum(log_r2, torch.zeros_like(log_r2))
 
-                    if torch.log(torch.rand(1, device=self.device)) < log_alpha_2:
+                    if torch.log(torch.rand((), device=current_x.device)) < log_alpha_2:
                         state.x = proposed_x
                         state.log_prob = proposed_lp
                         cache["log_q_cheap"] = proposed_lq_cheap
@@ -147,10 +156,14 @@ class DiffusionMH:
         else:
             stats["attempts_local"] += 1
             proposed_x, log_q_ratio = self.local_kernel.propose(current_x, self.log_prob_fn)
-            proposed_lp = self.log_prob_fn(proposed_x)
+            proposed_lp = self._as_scalar_tensor(
+                self.log_prob_fn(proposed_x),
+                device=current_x.device,
+                dtype=current_x.dtype,
+            )
             log_alpha = proposed_lp - current_lp + log_q_ratio
 
-            if torch.log(torch.rand(1, device=self.device)) < log_alpha:
+            if torch.log(torch.rand((), device=current_x.device)) < log_alpha:
                 state.x = proposed_x
                 state.log_prob = proposed_lp
                 cache["log_q_cheap"] = None
