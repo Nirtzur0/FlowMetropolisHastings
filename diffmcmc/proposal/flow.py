@@ -1,6 +1,7 @@
 import torch
 import torch.nn as nn
 import numpy as np
+import math
 import warnings
 from diffmcmc.proposal.nets import VelocityMLP, TimeResNet
 from typing import Optional, Any, List
@@ -19,7 +20,8 @@ class FlowProposal(nn.Module):
        
     Rigorous Exactness:
        To ensure detailed balance in MH, the density estimate q(x) must be a deterministic function of x.
-       We achieve this by hashing x to seed the Hutchinson noise \epsilon.
+       We support a "fixed-noise" mode where Hutchinson probe vectors are generated deterministically
+       from x (so repeated evaluations at the same x are reproducible).
     """
     def __init__(
         self,
@@ -77,9 +79,14 @@ class FlowProposal(nn.Module):
         else:
             self.net = model
             
-        # Fixed random vector for pseudo-hashing
-        # This acts as a "salt" for the hash function
-        self.register_buffer("hash_salt", torch.randn(dim))
+        # Parameters for a deterministic, Rademacher-like probe generator.
+        #
+        # Important: this makes the divergence estimator a deterministic function of x, which is useful
+        # for repeatability and for "fixed-noise" experiments. It does not magically make the resulting
+        # density evaluation exact unless the divergence/logdet is computed exactly.
+        self.register_buffer("_probe_freq", torch.randn(dim))
+        self.register_buffer("_probe_phase", torch.randn(dim))
+        self._probe_stride = 0.12345
 
     def _resolve_step_size(
         self,
@@ -88,21 +95,20 @@ class FlowProposal(nn.Module):
         auto_adjust: bool = True
     ) -> tuple[float, int, bool]:
         inv = 1.0 / step_size
-        steps = int(round(inv))
-        divisible = np.isclose(inv, steps, rtol=0.0, atol=1e-6)
+        steps = max(1, int(round(inv)))
+        resolved = 1.0 / steps
+
+        # True if the *requested* step size is already compatible with an integer grid.
+        divisible = np.isclose(step_size, resolved, rtol=0.0, atol=1e-6)
         if not divisible:
             msg = (
                 f"step_size={step_size} does not divide 1.0; "
-                "numerical integration grid will be inconsistent."
+                f"using step_size={resolved} for a consistent grid."
             )
-            if enforce_divisible and auto_adjust:
-                new_step = 1.0 / steps
-                warnings.warn(f"{msg} Adjusting step_size to {new_step}.", RuntimeWarning)
-                return new_step, steps, True
-            if enforce_divisible:
+            if enforce_divisible and not auto_adjust:
                 raise ValueError(msg)
             warnings.warn(msg, RuntimeWarning)
-        return step_size, max(1, steps), divisible
+        return resolved, steps, divisible
 
     def set_step_size(self, step_size: float, enforce_divisible: bool = True, auto_adjust: bool = True) -> None:
         self.step_size, self.num_steps, self._step_size_divisible = self._resolve_step_size(
@@ -186,28 +192,15 @@ class FlowProposal(nn.Module):
         probe_idx allows generating multiple independent robust probes.
         """
         if not self.deterministic_trace:
-            return torch.randn_like(x)
-        
-        # Fast Vectorized Pseudo-Hash
-        # Map x -> (B, D) using a fixed random matrix
-        if not hasattr(self, "proj_mat"):
-             generator = torch.Generator(device=x.device).manual_seed(42)
-             proj = torch.randn(self.dim, self.dim, device=x.device, generator=generator)
-             self.register_buffer("proj_mat", proj)
-             
-        # y = x @ M
-        y = torch.matmul(x, self.proj_mat) + self.hash_salt
-        
-        # Adjust 'seed' for different probes by adding offset to y
-        # We add probe_idx * large_prime
-        y = y + (probe_idx * 1337.0)
-        
-        # deterministic noise
-        eps = torch.sin(y * 1000.0) 
-        
-        # Normalize to Unit Variance. Sin is variance 0.5.
-        # Multiply by sqrt(2)
-        return eps * 1.41421356
+            # Rademacher probes have lower variance than Gaussian for Hutchinson in many settings.
+            return torch.randint(0, 2, x.shape, device=x.device, dtype=torch.int8).to(x.dtype) * 2 - 1
+
+        # Deterministic Rademacher-like probes derived from x.
+        y = x * self._probe_freq + self._probe_phase + (probe_idx * self._probe_stride)
+        eps = torch.sign(torch.sin(y))
+        # Avoid zeros from sign(0.0).
+        eps = torch.where(eps == 0, torch.ones_like(eps), eps)
+        return eps
 
     def log_prob(self, x: torch.Tensor) -> torch.Tensor:
         """Standard log prob using current settings (compatible with old interface)."""
@@ -216,12 +209,12 @@ class FlowProposal(nn.Module):
     def log_prob_cheap(self, x: torch.Tensor) -> torch.Tensor:
         """
         Stage 1 evaluator:
-        - Coarse step size (2x default)
+        - Coarser integration grid (fewer steps)
         - Single Hutchinson probe
         """
-        # Note: If dimensions are very small, cheap might just be exact. 
-        # But let's follow the plan: coarse solve.
-        coarse_step = self.step_size * 2.0
+        # Keep grids consistent by choosing an integer number of steps.
+        coarse_steps = max(1, self.num_steps // 2)
+        coarse_step = 1.0 / coarse_steps
         log_q_flow = self._log_prob_core(x, coarse_step, exact_trace=False, num_hutchinson=1, is_cheap=True)
         return self._mix_density(x, log_q_flow)
         
@@ -274,16 +267,18 @@ class FlowProposal(nn.Module):
         D = self.dim
         scale = self.broad_scale
         
-        log_r_broad = -0.5 * torch.sum((x / scale)**2, dim=1) \
-                      - D * np.log(scale) \
-                      - 0.5 * D * np.log(2 * np.pi)
+        log_r_broad = (
+            -0.5 * torch.sum((x / scale) ** 2, dim=1)
+            - D * math.log(scale)
+            - 0.5 * D * math.log(2.0 * math.pi)
+        )
                       
         # logsumexp
         # log_p = log( (1-eta) exp(lqf) + eta exp(lrb) )
         #       = logaddexp( log(1-eta)+lqf, log(eta)+lrb )
         
-        log_eta = np.log(self.mixture_prob)
-        log_one_minus_eta = np.log(1.0 - self.mixture_prob)
+        log_eta = math.log(self.mixture_prob)
+        log_one_minus_eta = math.log(1.0 - self.mixture_prob)
         
         return torch.logaddexp(log_one_minus_eta + log_q_flow, log_eta + log_r_broad)
 
@@ -345,10 +340,12 @@ class FlowProposal(nn.Module):
         # Prepare noise vectors if Hutchinson
         # If exact_trace is True, we don't need noise.
         # If num_hutchinson > 1, we need multiple probes.
-        probes = []
+        probes: list[torch.Tensor] = []
         if not exact_trace and not discrete_logdet:
+            # Fixed-noise probes: deterministic probe generator uses x (the input) so subsequent evaluations
+            # at the same x are repeatable.
             for k in range(num_hutchinson):
-                 probes.append(self._get_hutchinson_noise(xt, probe_idx=k))
+                probes.append(self._get_hutchinson_noise(x, probe_idx=k))
         
         def dynamics(x_curr, t_curr):
             return self.net(x_curr, t_curr)
@@ -367,41 +364,71 @@ class FlowProposal(nn.Module):
                 xt = step_fn(xt, t, dt)
                 t += dt
         else:
-            def dynamics_combined(state, t_curr):
-                x_c, _ = state
+            def v_and_div(x_c: torch.Tensor, t_curr: float) -> tuple[torch.Tensor, torch.Tensor]:
+                # Divergence estimation uses a VJP trick for Hutchinson:
+                #   eps^T J eps == eps^T J^T eps == <grad_x sum(v * eps), eps>.
                 with torch.enable_grad():
                     x_in = x_c.detach().requires_grad_(True)
                     v = self.net(x_in, t_curr)
+                    if not v.requires_grad:
+                        # v does not depend on x (e.g. zero / constant velocity).
+                        return v.detach(), torch.zeros(batch_size, 1, device=device, dtype=v.dtype)
                     if exact_trace:
-                        def dynamics_func(x_in_inner):
-                            return self.net(x_in_inner.unsqueeze(0), t_curr).squeeze(0)
-                        jac = torch.vmap(torch.func.jacrev(dynamics_func))(x_in)
-                        trace_est = torch.vmap(torch.trace)(jac).unsqueeze(1)
+                        div = torch.zeros(batch_size, 1, device=device, dtype=v.dtype)
+                        # Exact divergence: sum_i d v_i / d x_i.
+                        for i in range(self.dim):
+                            (gi,) = torch.autograd.grad(
+                                v[:, i].sum(),
+                                x_in,
+                                retain_graph=True,
+                                create_graph=False,
+                                allow_unused=True,
+                            )
+                            if gi is not None:
+                                div[:, 0] = div[:, 0] + gi[:, i]
                     else:
-                        trace_est = torch.zeros(batch_size, 1, device=device)
+                        div = torch.zeros(batch_size, 1, device=device, dtype=v.dtype)
                         for eps in probes:
-                            def func_v(inputs):
-                                return self.net(inputs, t_curr)
-                            _, jvp_val = torch.autograd.functional.jvp(func_v, x_in, v=eps)
-                            trace_sample = torch.sum(eps * jvp_val, dim=1, keepdim=True)
-                            trace_est += trace_sample
-                        trace_est = trace_est / num_hutchinson
-                return v, trace_est
+                            dot = (v * eps).sum()
+                            (g,) = torch.autograd.grad(
+                                dot,
+                                x_in,
+                                retain_graph=True,
+                                create_graph=False,
+                                allow_unused=True,
+                            )
+                            if g is not None:
+                                div = div + torch.sum(g * eps, dim=1, keepdim=True)
+                        div = div / max(1, num_hutchinson)
+                return v.detach(), div.detach()
 
-            for _ in range(steps):
-                v1, tr1 = dynamics_combined((xt, log_jac_trace), t)
-                v2, tr2 = dynamics_combined((xt + dt*0.5*v1, log_jac_trace + dt*0.5*tr1), t + dt*0.5)
-                v3, tr3 = dynamics_combined((xt + dt*0.5*v2, log_jac_trace + dt*0.5*tr2), t + dt*0.5)
-                v4, tr4 = dynamics_combined((xt + dt*v3, log_jac_trace + dt*tr3), t + dt)
-                
-                with torch.no_grad():
-                    xt = xt + (dt / 6.0) * (v1 + 2*v2 + 2*v3 + v4)
-                    log_jac_trace = log_jac_trace + (dt / 6.0) * (tr1 + 2*tr2 + 2*tr3 + tr4)
-                t += dt
+            if self.integrator == "euler":
+                for _ in range(steps):
+                    v1, tr1 = v_and_div(xt, t)
+                    with torch.no_grad():
+                        xt = xt + dt * v1
+                        log_jac_trace = log_jac_trace + dt * tr1
+                    t += dt
+            elif self.integrator == "rk4":
+                for _ in range(steps):
+                    v1, tr1 = v_and_div(xt, t)
+                    v2, tr2 = v_and_div(xt + dt * 0.5 * v1, t + dt * 0.5)
+                    v3, tr3 = v_and_div(xt + dt * 0.5 * v2, t + dt * 0.5)
+                    v4, tr4 = v_and_div(xt + dt * v3, t + dt)
+                    
+                    with torch.no_grad():
+                        xt = xt + (dt / 6.0) * (v1 + 2 * v2 + 2 * v3 + v4)
+                        log_jac_trace = log_jac_trace + (dt / 6.0) * (tr1 + 2 * tr2 + 2 * tr3 + tr4)
+                    t += dt
+            else:
+                raise ValueError(f"Unsupported integrator: {self.integrator}")
             
         # Final z is xt (at t=0)
-        log_prob_z = -0.5 * torch.sum(xt**2, dim=1) - 0.5 * self.dim * torch.log(torch.tensor(2 * torch.pi, device=device))
+        log_prob_z = -0.5 * torch.sum(xt ** 2, dim=1) - 0.5 * self.dim * math.log(2.0 * math.pi)
 
         if discrete_logdet:
             return log_prob_z + log_det.squeeze(1)
-        return log_prob_z - log_jac_trace.squeeze(1)
+        # We integrate from t=1 -> 0 with dt < 0. In the continuity equation,
+        # log q(x1) = log p(x0) - ∫_{0}^{1} div(v) dt == log p(x0) + ∫_{1}^{0} div(v) dt.
+        # log_jac_trace accumulates ∑ dt * div(v) over t=1->0, so we add it here.
+        return log_prob_z + log_jac_trace.squeeze(1)
