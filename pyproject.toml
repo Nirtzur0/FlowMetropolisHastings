@@ -1,38 +1,69 @@
 [build-system]
-requires = ["setuptools>=61.0"]
+requires = ["setuptools>=70", "wheel"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "diffmcmc"
+name = "flowmh"
 version = "0.1.0"
-description = "Diffusion/Flow-Matching Global Proposal Engine for MCMC"
+description = "Production-grade Markovian Flow Matching (MFM) sampling library (JAX-first)."
 readme = "README.md"
 requires-python = ">=3.11"
-license = {text = "MIT"}
-authors = [
-  {name = "Antigravity", email = "antigravity@deepmind.com"}
-]
+license = "MIT"
+authors = [{ name = "FlowMH Contributors" }]
 dependencies = [
-    "torch>=2.0.0",
-    "numpy",
-    "scipy",
-    "tqdm",
-    "matplotlib",
-    "emcee",
-    "arviz",
-    "pandas"
+  # Keep JAX within a stable ABI band; also avoids inadvertently forcing numpy>=2 for many users.
+  "jax>=0.4.26,<1.0",
+  "flax>=0.8",
+  "optax>=0.1.9",
+  "pydantic>=2.6",
+  "pydantic-settings>=2.2",
 ]
+
+[tool.setuptools.packages.find]
+include = ["flowmh*"]
+exclude = ["mfm*", "tmp*"]
 
 [project.optional-dependencies]
 dev = [
-    "pytest",
-    "black",
-    "ruff"
+  "pre-commit>=3.0",
+  "pytest>=8.0",
+  "pytest-xdist>=3.0",
+  "ruff>=0.4",
+  "pyright>=1.1.350",
 ]
 
-[project.scripts]
-diffmcmc-run = "diffmcmc.cli:main"
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+exclude = [
+  "mfm",
+  "tmp",
+]
 
-[tool.setuptools.packages.find]
-where = ["."]
-include = ["diffmcmc*"]
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "RUF"]
+ignore = ["E501"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["flowmh"]
+
+[tool.pyright]
+pythonVersion = "3.11"
+typeCheckingMode = "strict"
+reportMissingTypeStubs = "none"
+reportUnknownMemberType = "none"
+reportUnknownVariableType = "none"
+reportUnknownArgumentType = "none"
+reportUnknownLambdaType = "none"
+include = ["flowmh", "tests"]
+exclude = ["mfm", "tmp"]
+
+[tool.pytest.ini_options]
+addopts = "-q --import-mode=prepend"
+testpaths = ["tests"]
+markers = [
+  "unit: unit tests (pure logic, fast feedback)",
+  "integration: integration tests (multi-module orchestration, filesystem boundaries)",
+  "e2e: end-to-end tests (user-level flows, minimal count)",
+  "slow: compile/training heavy tests (excluded from fast feedback runs)",
+]

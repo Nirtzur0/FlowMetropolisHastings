@@ -1,49 +1,66 @@
-# Testing
+# Testing Strategy
 
-## Test Runner
+## Test Pyramid
 
-- Runner: `pytest`
-- Python: `python3` (repo declares `>=3.11`; local runs observed on 3.12)
+- Unit tests:
+  - acceptance logic in log space
+  - kernel transitions satisfy invariants on simple targets
+  - transform Jacobian corrections
+  - ESS tempering monotonicity and stability
+- Contract tests (data contracts):
+  - required fields
+  - missingness thresholds (NaN/inf rate)
+  - value ranges and domain constraints
+  - allowed categories/enums (where applicable)
+  - shape/uniqueness/integrity
+- Integration tests:
+  - end-to-end MFM run on toy targets (Gaussian, mixture)
+  - checkpoint/resume equivalence
+  - determinism with fixed PRNG seeds
+- Smoke/perf tests:
+  - short, time-bounded run to catch regressions
 
-## Important Environment Note (Hermetic Runs)
+## Required Coverage
 
-Some developer machines may have globally installed pytest plugins that break this repo's test startup.
-Always run tests with:
+- Happy path + failure path + boundary conditions for:
+  - local-only mode
+  - global-only mode (where applicable)
+  - tempering enabled/disabled
+  - constrained parameter targets
 
-- `PYTEST_DISABLE_PLUGIN_AUTOLOAD=1`
+## Test Layout (Target State)
 
-Canonical entrypoint:
+Tests are organized under `tests/` by intent:
 
-- `scripts/test.sh` (exports `PYTEST_DISABLE_PLUGIN_AUTOLOAD=1` and runs `python3 -m pytest`)
+- `tests/unit/`: pure logic and invariants, fast feedback
+- `tests/integration/`: multi-module orchestrations and filesystem boundaries
+- `tests/e2e/`: minimal user-level flows (CLI/artifacts), very small count
+- `tests/helpers/`: shared assertion helpers and small factories (no ad-hoc framework)
 
-## Marker Taxonomy
+## Markers (Snake Case)
 
-Markers are defined in `pytest.ini`:
+Markers are required for suite selection:
 
-- `unit`: fast, deterministic unit tests
-- `integration`: cross-module and filesystem boundary tests (tmp_path only)
-- `e2e`: end-to-end tests (subprocess/CLI)
-- `slow`: longer-running or statistical sanity tests
-- `optional_dep`: tests requiring optional third-party dependencies
+- `unit`
+- `integration`
+- `e2e`
+- `slow` (compile/training heavy; used to keep default feedback fast)
 
-## Test Command Map
+## How To Run
 
-- unit:
-  - `PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 python3 -m pytest -m unit -q`
-- unit data contracts:
-  - `PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 python3 -m pytest -q tests/unit/data_contracts`
-- integration:
-  - `PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 python3 -m pytest -m integration -q`
-  - without slow integration tests:
-    - `PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 python3 -m pytest -m "integration and not slow" -q`
-- e2e:
-  - `PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 python3 -m pytest -m e2e -q`
-- all:
-  - `scripts/test.sh -q`
+```bash
+# full suite
+pytest
 
-## Environment Needs
+# fast feedback
+pytest -m "unit and not slow"
 
-- Unit: CPU only, no network, no filesystem writes (beyond pytest internals)
-- Integration: CPU only; filesystem writes allowed only via `tmp_path`
-- E2E: CPU only; requires ability to spawn subprocesses (`python3 -m diffmcmc.cli`)
+# integration only
+pytest -m integration
 
+# e2e only
+pytest -m e2e
+
+# exclude slow tests (when slow is applied)
+pytest -m "not slow"
+```

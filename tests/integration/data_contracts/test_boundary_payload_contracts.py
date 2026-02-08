@@ -1,60 +1,58 @@
 from __future__ import annotations
 
-import json
+from pathlib import Path
 
-import numpy as np
+import jax
 import pytest
 
-from diffmcmc import cli
-from tests.helpers.assertions import assert_required_fields, assert_missing_rate
+from flowmh.checkpointing.pickle_ckpt import load_pickle_checkpoint
+from flowmh.sampler.mfm_sampler import run_mfm
+from tests.helpers.assertions import assert_required_fields
+from tests.helpers.factories import make_gaussian_log_prob_single, make_mfm_cfg
+
+pytestmark = [pytest.mark.integration, pytest.mark.slow]
 
 
-pytestmark = pytest.mark.integration
+def test_checkpoint_payload__required_keys_present(tmp_path: Path) -> None:
+    dim = 2
+    n_chains = 4
+    n_steps = 2
 
-
-def test_cli_artifacts__after_run__json_and_npy_payloads_meet_contract(tmp_path, monkeypatch) -> None:
-    # Arrange
-    cfg_text = """
-[target]
-type = "gaussian"
-dim = 2
-
-[local_kernel]
-type = "rwm"
-scale = 1.0
-
-[sampler]
-num_steps = 8
-warmup = 2
-p_global = 0.0
-device = "cpu"
-inference_mode = "approx"
-
-[experiment]
-seed = 123
-name = "contracts"
-"""
-    cfg_path = tmp_path / "config.toml"
-    cfg_path.write_text(cfg_text, encoding="utf-8")
-    out_dir = tmp_path / "runs"
-    monkeypatch.setattr("sys.argv", ["diffmcmc-run", "--config", str(cfg_path), "--output-dir", str(out_dir)])
-
-    # Act
-    cli.main()
-
-    # Assert
-    run_dirs = [p for p in out_dir.iterdir() if p.is_dir()]
-    assert len(run_dirs) == 1
-    run_dir = run_dirs[0]
-
-    stats = json.loads((run_dir / "stats.json").read_text(encoding="utf-8"))
-    assert_required_fields(
-        stats,
-        ["accept_local", "accept_global", "attempts_local", "attempts_global", "total_time_sec", "ess_min"],
-        context="stats.json schema",
+    cfg = make_mfm_cfg(
+        n_steps=n_steps,
+        n_chains=n_chains,
+        dim=dim,
+        kq=0,
+        local_step_size=0.1,
+        enable_tempering=False,
+        checkpoint_dir=str(tmp_path / "ckpt"),
+        checkpoint_every=1,
     )
 
-    chain = np.load(run_dir / "chain.npy")
-    assert chain.shape == (8, 2)
-    assert_missing_rate(chain, max_rate=0.0, context="chain.npy")
+    _ = run_mfm(
+        key=jax.random.PRNGKey(0),
+        target_log_prob=make_gaussian_log_prob_single(dim=dim),
+        cfg=cfg,
+    )
 
+    ckpt_path = tmp_path / "ckpt" / "mfm_step_000001.pkl"
+    assert ckpt_path.exists()
+
+    payload = load_pickle_checkpoint(ckpt_path)
+    assert isinstance(payload, dict)
+
+    assert_required_fields(
+        payload,
+        [
+            "step",
+            "key",
+            "beta",
+            "chain_position",
+            "chain_log_prob",
+            "chain_grad_log_prob",
+            "flow_params",
+            "flow_opt_state",
+            "flow_fourier_random",
+        ],
+        context="checkpoint payload",
+    )

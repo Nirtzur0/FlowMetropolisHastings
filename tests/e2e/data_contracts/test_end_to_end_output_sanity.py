@@ -1,69 +1,47 @@
-from __future__ import annotations
-
-import json
-import os
-import subprocess
 from pathlib import Path
 
-import numpy as np
+import jax
 import pytest
 
-from tests.helpers.assertions import assert_missing_rate, assert_required_fields
+from flowmh.sampler.mfm_sampler import run_mfm
+from tests.helpers.assertions import assert_in_range, assert_missing_rate, assert_required_fields
+from tests.helpers.factories import make_gaussian_log_prob_single, make_mfm_cfg
+
+pytestmark = [pytest.mark.e2e, pytest.mark.slow]
 
 
-pytestmark = pytest.mark.e2e
+def test_end_to_end_mfm_output__sane_ranges_and_missingness(tmp_path: Path) -> None:
+    dim = 2
+    n_chains = 4
 
-
-def test_cli_end_to_end__artifacts__meet_sanity_contracts(tmp_path) -> None:
-    # Arrange
-    repo_root = Path(__file__).resolve().parents[4]
-    cfg_text = """
-[target]
-type = "gaussian"
-dim = 2
-
-[local_kernel]
-type = "rwm"
-scale = 1.0
-
-[sampler]
-num_steps = 10
-warmup = 1
-p_global = 0.0
-device = "cpu"
-inference_mode = "approx"
-
-[experiment]
-seed = 123
-name = "contracts_e2e"
-"""
-    cfg_path = tmp_path / "config.toml"
-    cfg_path.write_text(cfg_text, encoding="utf-8")
-    out_dir = tmp_path / "runs"
-
-    env = os.environ.copy()
-    env["PYTEST_DISABLE_PLUGIN_AUTOLOAD"] = "1"
-
-    # Act
-    subprocess.run(
-        ["python3", "-m", "diffmcmc.cli", "--config", str(cfg_path), "--output-dir", str(out_dir)],
-        cwd=str(repo_root),
-        env=env,
-        check=True,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        text=True,
+    cfg = make_mfm_cfg(
+        n_steps=3,
+        n_chains=n_chains,
+        dim=dim,
+        kq=0,
+        local_step_size=0.1,
+        enable_tempering=True,
+        checkpoint_dir=str(tmp_path / "ckpt"),
+        checkpoint_every=0,
     )
 
-    # Assert
-    run_dirs = [p for p in out_dir.iterdir() if p.is_dir()]
-    assert len(run_dirs) == 1
-    run_dir = run_dirs[0]
+    out = run_mfm(
+        key=jax.random.PRNGKey(0),
+        target_log_prob=make_gaussian_log_prob_single(dim=dim),
+        cfg=cfg,
+    )
 
-    chain = np.load(run_dir / "chain.npy")
-    assert chain.shape == (10, 2)
-    assert_missing_rate(chain, max_rate=0.0, context="e2e chain.npy")
-
-    stats = json.loads((run_dir / "stats.json").read_text(encoding="utf-8"))
-    assert_required_fields(stats, ["attempts_local", "attempts_global", "total_time_sec"], context="e2e stats.json")
-
+    assert_required_fields(
+        out,
+        ["samples", "betas", "flow_losses", "local_accept_rate", "global_accept_rate"],
+        context="e2e:MFMResult",
+    )
+    assert_missing_rate(out.samples, max_rate=0.0, context="e2e:samples")
+    assert_missing_rate(out.flow_losses, max_rate=0.0, context="e2e:flow_losses")
+    assert_in_range(out.betas, min=0.0, max=1.0, context="e2e:betas")
+    assert_in_range(
+        out.local_accept_rate, min=0.0, max=1.0, allow_nan=True, context="e2e:local_accept"
+    )
+    assert_in_range(
+        out.global_accept_rate, min=0.0, max=1.0, allow_nan=True, context="e2e:global_accept"
+    )

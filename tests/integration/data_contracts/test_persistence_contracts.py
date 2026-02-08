@@ -1,62 +1,65 @@
 from __future__ import annotations
 
-import json
+from pathlib import Path
 
-import numpy as np
+import jax
 import pytest
 
-from diffmcmc import cli
-from tests.helpers.assertions import assert_in_range
+from flowmh.sampler.mfm_sampler import init_mfm, run_mfm
+from tests.helpers.factories import make_gaussian_log_prob_single, make_mfm_cfg
+
+pytestmark = [pytest.mark.integration, pytest.mark.slow]
 
 
-pytestmark = pytest.mark.integration
+def test_resume_from_checkpoint__start_step_advances(tmp_path: Path) -> None:
+    dim = 2
+    n_chains = 4
+    n_steps = 2
+    ckpt_dir = tmp_path / "ckpt"
+
+    cfg = make_mfm_cfg(
+        n_steps=n_steps,
+        n_chains=n_chains,
+        dim=dim,
+        kq=0,
+        local_step_size=0.1,
+        enable_tempering=False,
+        checkpoint_dir=str(ckpt_dir),
+        checkpoint_every=1,
+    )
+
+    target = make_gaussian_log_prob_single(dim=dim)
+    _ = run_mfm(key=jax.random.PRNGKey(0), target_log_prob=target, cfg=cfg)
+
+    ckpt_path = ckpt_dir / "mfm_step_000001.pkl"
+    assert ckpt_path.exists()
+
+    _key_loop, _beta, _chain, _flow_state, _annealed, _base, start_step = init_mfm(
+        key=jax.random.PRNGKey(123),
+        target_log_prob=target,
+        cfg=cfg,
+        resume_from=str(ckpt_path),
+    )
+    assert start_step == 2
 
 
-def test_persisted_chain_and_stats__after_cli_run__are_readable_and_coherent(tmp_path, monkeypatch) -> None:
-    # Arrange
-    num_steps = 12
-    dim = 1
-    cfg_text = f"""
-[target]
-type = "gaussian"
-dim = {dim}
+def test_resume_from_checkpoint__missing_file_raises(tmp_path: Path) -> None:
+    dim = 2
+    n_chains = 4
+    cfg = make_mfm_cfg(
+        n_steps=1,
+        n_chains=n_chains,
+        dim=dim,
+        kq=0,
+        local_step_size=0.1,
+        enable_tempering=False,
+    )
 
-[local_kernel]
-type = "rwm"
-scale = 1.0
-
-[sampler]
-num_steps = {num_steps}
-warmup = 0
-p_global = 0.0
-device = "cpu"
-inference_mode = "approx"
-
-[experiment]
-seed = 123
-name = "persistence"
-"""
-    cfg_path = tmp_path / "config.toml"
-    cfg_path.write_text(cfg_text, encoding="utf-8")
-    out_dir = tmp_path / "runs"
-    monkeypatch.setattr("sys.argv", ["diffmcmc-run", "--config", str(cfg_path), "--output-dir", str(out_dir)])
-
-    # Act
-    cli.main()
-
-    # Assert
-    run_dirs = [p for p in out_dir.iterdir() if p.is_dir()]
-    assert len(run_dirs) == 1
-    run_dir = run_dirs[0]
-
-    stats = json.loads((run_dir / "stats.json").read_text(encoding="utf-8"))
-    chain = np.load(run_dir / "chain.npy")
-
-    assert chain.shape == (num_steps, dim)
-    assert np.isfinite(chain).all()
-
-    # Basic coherence: attempts must be non-negative and sum to total steps (no warmup).
-    assert_in_range(stats["attempts_local"], min=0, context="attempts_local")
-    assert_in_range(stats["attempts_global"], min=0, context="attempts_global")
-    assert stats["attempts_local"] + stats["attempts_global"] == num_steps
-
+    missing = tmp_path / "nope.pkl"
+    with pytest.raises(FileNotFoundError):
+        _ = run_mfm(
+            key=jax.random.PRNGKey(0),
+            target_log_prob=make_gaussian_log_prob_single(dim=dim),
+            cfg=cfg,
+            resume_from=str(missing),
+        )
