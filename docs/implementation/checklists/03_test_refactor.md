@@ -2,6 +2,12 @@
 
 Rule: a checkbox is only checked when the change is implemented, reviewed, and the `Verify:` commands were run (rerun if needed for stability).
 
+## Bet Tracking
+
+- Appetite: **small**
+- Now cluster: checkpoint migration contract coverage + release evidence mapping (`tests/integration/data_contracts/`, `.github/workflows/release.yml`) - **downhill**
+- Not now cluster: broader runtime telemetry sink test architecture expansion - **uphill** (depends on deferred runtime surface work in `docs/implementation/checklists/00_architecture_coherence.md`).
+
 ## 0) Preflight
 
 - [x] Create test markers and suite selection model (`unit`, `integration`, `e2e`, `slow`) and register markers.
@@ -263,6 +269,81 @@ Rule: a checkbox is only checked when the change is implemented, reviewed, and t
     - `docs/implementation/03_worklog.md`
   - Alternatives: keep inline per-test setup (rejected: high duplication, harder to evolve)
 
+## 4.2) Artifact-Backed Parity Checks (O1)
+
+- [x] Add an integration diagnostics parity test derived from the MFM paper artifact context.
+  - AC: one deterministic parity test asserts `mmd_rbf` and `ksd_imq_u_stat` rank sampler outputs as closer to target behavior than an intentionally shifted baseline.
+  - Verify:
+    - `PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 pytest -m integration -q tests/integration/diagnostics/test_paper_parity_metrics.py`
+  - Files:
+    - `tests/integration/diagnostics/test_paper_parity_metrics.py`
+  - Docs:
+    - `docs/how_to/interpret_outputs.md`
+    - `docs/manifest/07_observability.md`
+    - `docs/manifest/09_runbook.md`
+    - `docs/manifest/10_testing.md`
+    - `docs/implementation/00_status.md`
+    - `docs/implementation/03_worklog.md`
+  - Alternatives: docs-only parity claim without executable test (rejected: low confidence, no regression guardrail)
+
+## 4.3) CLI Artifact Contract Coverage (O2)
+
+- [x] Add e2e contract coverage for CLI artifact export surface.
+  - AC: `flowmh run --config ...` writes schema-valid `config.json`, `metrics.jsonl`, and `samples.npz` with expected keys/shapes.
+  - Verify:
+    - `PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 pytest -m e2e -q tests/e2e/data_contracts/test_cli_artifact_outputs.py`
+    - `python3 -m flowmh.cli run --config <tmp_config.json>`
+  - Files:
+    - `tests/e2e/data_contracts/test_cli_artifact_outputs.py`
+    - `tests/unit/artifacts/test_schemas.py`
+    - `flowmh/artifacts/*`
+    - `flowmh/cli.py`
+  - Docs:
+    - `docs/manifest/10_testing.md`
+    - `docs/manifest/09_runbook.md`
+    - `docs/reference/cli.md`
+    - `docs/reference/data_formats.md`
+    - `docs/implementation/00_status.md`
+    - `docs/implementation/03_worklog.md`
+  - Alternatives: API-only validation without CLI boundary execution (rejected: misses command-layer failures).
+
+## 4.4) Diagnostics Threshold Calibration + Enforcement (B6/B7/B8)
+
+- [x] Add deterministic threshold-policy assertions for paper-derived diagnostics parity outputs.
+  - AC: diagnostics parity test exposes explicit numeric thresholds for `MMD`, `KSD`, shifted-gap margins, and final tempering beta.
+  - Verify:
+    - `PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 pytest -m integration -q tests/integration/diagnostics/test_paper_parity_metrics.py`
+  - Files:
+    - `tests/integration/diagnostics/test_paper_parity_metrics.py`
+  - Docs:
+    - `docs/manifest/10_testing.md`
+    - `docs/manifest/09_runbook.md`
+    - `docs/how_to/interpret_outputs.md`
+  - Alternatives: keep only ordering checks without numeric release bounds.
+
+- [x] Add deterministic calibration envelope check across a seed-set for diagnostics thresholds.
+  - AC: threshold constants are validated against a fixed seed-set envelope to avoid ad-hoc one-run tuning.
+  - Verify:
+    - `PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 pytest -m integration -q tests/integration/diagnostics/test_paper_parity_metrics.py::test_mfm_outputs__seed_set__stays_within_calibrated_threshold_envelope`
+  - Files:
+    - `tests/integration/diagnostics/test_paper_parity_metrics.py`
+  - Docs:
+    - `docs/manifest/10_testing.md`
+    - `docs/implementation/checklists/03_improvement_bets.md`
+  - Alternatives: encode thresholds without multi-seed calibration evidence.
+
+- [x] Add release-facing ESS threshold gate for tempering target band.
+  - AC: an explicit unit test checks ESS ratio policy band for configured `ess_frac=0.70`.
+  - Verify:
+    - `PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 pytest -m unit -q tests/unit/tempering/test_ess.py::test_next_beta_from_ess__policy_target_frac_0p70__stays_within_release_band`
+  - Files:
+    - `tests/unit/tempering/test_ess.py`
+  - Docs:
+    - `docs/manifest/10_testing.md`
+    - `docs/implementation/checklists/01_plan.md`
+    - `docs/implementation/checklists/06_release_readiness.md`
+  - Alternatives: rely only on broad ESS monotonicity checks without policy band constraints.
+
 ## 5) CI and guardrails
 
 - [x] Add CI guardrail: PRs that change `tests/` structure must update `docs/implementation/00_status.md` and `docs/implementation/checklists/03_test_refactor.md`.
@@ -276,3 +357,38 @@ Rule: a checkbox is only checked when the change is implemented, reviewed, and t
     - `docs/implementation/00_status.md`
     - `docs/implementation/03_worklog.md`
   - Alternatives: rely on review discipline (rejected: too easy to miss)
+
+## 2026-02-09 Addendum (Prompt-09 O2 Compatibility Contracts)
+
+- [x] Expanded artifact compatibility contracts beyond MVP schema checks:
+  - `tests/unit/artifacts/test_schemas.py` now enforces:
+    - unknown `schema_version` rejection,
+    - additive top-level/nested-field tolerance for persisted config payloads,
+    - additive metric-field tolerance.
+  - `tests/e2e/data_contracts/test_cli_artifact_outputs.py` now validates additive-field/key tolerance end-to-end across `config.json`, `metrics.jsonl`, and `samples.npz`.
+- [x] Updated command-map/docs references for compatibility checks:
+  - `docs/reference/data_formats.md`
+  - `docs/manifest/05_data_model.md`
+  - `docs/manifest/09_runbook.md`
+  - `docs/manifest/10_testing.md`
+
+## 2026-02-09 Addendum (Prompt-02 B13 Checkpoint Envelope Contracts)
+
+- [x] Updated checkpoint boundary contract tests for versioned envelope semantics:
+  - `tests/integration/data_contracts/test_boundary_payload_contracts.py` now validates `kind`/`schema_version`/`payload` envelope shape.
+- [x] Added unsupported-version resume contract check:
+  - `tests/integration/data_contracts/test_persistence_contracts.py::test_resume_from_checkpoint__unsupported_schema_version__raises`.
+
+## 2026-02-09 Addendum (Prompt-09 B18 Migration Contracts)
+
+- [x] Added migration contract tests for checkpoint normalization hooks:
+  - `tests/integration/data_contracts/test_persistence_contracts.py::test_resume_from_checkpoint__v1_migrator_override__controls_normalized_payload`
+  - `tests/integration/data_contracts/test_persistence_contracts.py::test_resume_from_checkpoint__legacy_migrator_override__controls_normalized_payload`
+  - `tests/integration/data_contracts/test_persistence_contracts.py::test_resume_from_checkpoint__invalid_migrator_output__raises`
+- [x] Synchronized migration contract checks into release evidence mapping:
+  - `.github/workflows/release.yml` now writes `checkpoint_migration_contracts.txt` under the `checkpoint_compatibility` gate.
+  - docs command-map/release evidence references were updated in:
+    - `docs/manifest/09_runbook.md`
+    - `docs/manifest/10_testing.md`
+    - `docs/reference/release_workflow.md`
+    - `docs/implementation/checklists/06_release_readiness.md`

@@ -1,0 +1,25 @@
+[
+  {
+    "acceptance_rate": null,
+    "benchmark": "mixture_16",
+    "burn_in": 64,
+    "final_beta": 1.0,
+    "ksd": 14.798081398010254,
+    "mean_abs_magnetization": null,
+    "mean_global_accept_rate": 0.0078125,
+    "mean_local_accept_rate": 0.007504921259842519,
+    "mean_log_prob": -40.2493896484375,
+    "mmd": 0.3274841904640198,
+    "mode_count": 6.0,
+    "mode_coverage_ratio": 0.375,
+    "n_chains": 128,
+    "n_steps": 128,
+    "negative_fraction": null,
+    "occupancy_entropy": 0.9192692327415567,
+    "positive_fraction": null,
+    "sampler": "mfm",
+    "seed": 0,
+    "sign_coverage": null,
+    "wall_seconds": 18.337312167001073
+  }
+]

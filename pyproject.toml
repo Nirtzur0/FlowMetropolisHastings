@@ -23,6 +23,9 @@ dependencies = [
 include = ["flowmh*"]
 exclude = ["mfm*", "tmp*"]
 
+[tool.setuptools.package-data]
+"flowmh.targets.data" = ["*.csv"]
+
 [project.optional-dependencies]
 dev = [
   "pre-commit>=3.0",
@@ -32,11 +35,15 @@ dev = [
   "pyright>=1.1.350",
 ]
 
+[project.scripts]
+flowmh = "flowmh.cli:main"
+
 [tool.ruff]
 line-length = 100
 target-version = "py311"
 exclude = [
   "mfm",
+  "project-prompts",
   "tmp",
 ]
 

@@ -51,3 +51,28 @@
 - **Consequences:**
   - Planning references now treat paper-reproduction code as external context, not a source-of-truth implementation.
   - The library must stand on its own with tests, contracts, and docs.
+
+## ADR-0006: Architecture Coherence Baseline Uses Implemented Runtime Boundaries as Source-of-Truth
+
+- **Context:** Architecture docs had drifted from code reality (container names/paths and implied runtime surfaces such as CLI/artifact outputs).
+- **Decision:** Treat implemented runtime boundaries in `flowmh/` as canonical, refresh C4/arc42-style architecture docs to match those boundaries, and mark non-implemented surfaces as explicit TODO/deferred scope.
+- **Alternatives considered:**
+  - Keep roadmap surfaces documented as if currently available. Rejected: misleading for contributors and prompt routing.
+  - Implement full CLI/artifact subsystem immediately to match old docs. Deferred: higher cost than this coherence packet.
+- **Consequences:**
+  - Architecture verdict is `GO_WITH_RISKS` until scope-claim drift and lint-command scope drift are closed.
+  - Milestone planning now includes explicit architecture follow-up items for scope alignment and command hardening.
+
+## ADR-0007: CLI Artifact Export MVP Uses JSON Config + JSONL Metrics + NPZ Samples with Pydantic Contracts
+
+- **Context:** Milestone 3 required a first-class CLI workflow that writes reproducibility artifacts with explicit contracts and e2e verification.
+- **Decision:** Implement `flowmh run --config ...` with:
+  - `argparse` for command parsing,
+  - pydantic schema models for CLI/config/metrics contracts,
+  - artifact writer helpers that validate persisted outputs (`config.json`, `metrics.jsonl`, `samples.npz`).
+- **Alternatives considered:**
+  - Typer/Click CLI frameworks. Rejected for MVP: additional dependency/runtime surface without essential capability gain.
+  - Ad-hoc dictionary validation for artifacts. Rejected: weaker contract guarantees and poorer error clarity.
+- **Consequences:**
+  - CLI behavior and artifact shape are now test-enforced by e2e data-contract coverage.
+  - Future CLI expansion should preserve schema-version discipline (`RunArtifactConfig.schema_version`).

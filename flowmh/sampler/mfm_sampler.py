@@ -8,7 +8,12 @@ from typing import Any
 import jax
 import jax.numpy as jnp
 
-from flowmh.checkpointing.pickle_ckpt import load_pickle_checkpoint, save_pickle_checkpoint
+from flowmh.checkpointing.pickle_ckpt import (
+    build_mfm_checkpoint_envelope,
+    extract_mfm_checkpoint_payload,
+    load_pickle_checkpoint,
+    save_pickle_checkpoint,
+)
 from flowmh.config import MFMConfig
 from flowmh.flow.training import FlowTrainState, create_flow_state, train_flow_one_step
 from flowmh.kernels.global_flow import global_flow_step
@@ -40,6 +45,65 @@ class MFMResult:
     global_accept_rate: jax.Array  # [n_steps]
 
 
+MFM_CHECKPOINT_REQUIRED_FIELDS: tuple[str, ...] = (
+    "step",
+    "key",
+    "beta",
+    "chain_position",
+    "chain_log_prob",
+    "chain_grad_log_prob",
+    "flow_params",
+    "flow_opt_state",
+    "flow_fourier_random",
+)
+
+
+def _validate_checkpoint_step(raw_step: Any) -> int:
+    if isinstance(raw_step, bool):
+        raise ValueError("checkpoint step must be an integer scalar")
+    if isinstance(raw_step, int):
+        if raw_step < 1:
+            raise ValueError("checkpoint step must be >= 1")
+        return raw_step
+    try:
+        arr = jnp.asarray(raw_step)
+    except Exception as exc:  # pragma: no cover - defensive guard
+        raise ValueError("checkpoint step must be an integer scalar") from exc
+    if arr.shape != ():
+        raise ValueError("checkpoint step must be an integer scalar")
+    if arr.dtype.kind not in ("i", "u"):
+        raise ValueError("checkpoint step must be an integer scalar")
+    step = int(arr)
+    if step < 1:
+        raise ValueError("checkpoint step must be >= 1")
+    return step
+
+
+def _coerce_flow_fourier_random_override(raw_value: Any) -> jax.Array | None:
+    if raw_value is None:
+        return None
+    return jnp.asarray(raw_value)
+
+
+def _fallback_flow_fourier_random_from_checkpoint_key(
+    *, key_loop: jax.Array, cfg: MFMConfig
+) -> jax.Array:
+    """Derive deterministic Fourier randomness from checkpoint key state."""
+    key_fourier, _ = jax.random.split(jnp.asarray(key_loop))
+    return cfg.flow_net.fourier_std * jax.random.normal(
+        key_fourier, shape=(cfg.flow_net.fourier_dim,)
+    )
+
+
+def _resolve_flow_fourier_random_override(
+    *, raw_value: Any, key_loop: jax.Array, cfg: MFMConfig
+) -> jax.Array:
+    override = _coerce_flow_fourier_random_override(raw_value)
+    if override is not None:
+        return override
+    return _fallback_flow_fourier_random_from_checkpoint_key(key_loop=key_loop, cfg=cfg)
+
+
 def _validate_cfg(cfg: MFMConfig) -> None:
     if cfg.n_steps < 1:
         raise ValueError("n_steps must be >= 1")
@@ -53,6 +117,17 @@ def _validate_cfg(cfg: MFMConfig) -> None:
         raise ValueError("local_step_size must be > 0")
     if cfg.checkpoint_every < 0:
         raise ValueError("checkpoint_every must be >= 0")
+
+
+def _empty_mfm_result(*, chain: MALAState, beta: jax.Array) -> MFMResult:
+    """Return an explicit empty run result when no steps remain after resume."""
+    return MFMResult(
+        samples=jnp.empty((0, *chain.position.shape), dtype=chain.position.dtype),
+        betas=jnp.empty((0,), dtype=jnp.asarray(beta).dtype),
+        flow_losses=jnp.empty((0,), dtype=jnp.float32),
+        local_accept_rate=jnp.empty((0,), dtype=jnp.float32),
+        global_accept_rate=jnp.empty((0,), dtype=jnp.float32),
+    )
 
 
 def _checkpoint_path(checkpoint_dir: str, step: int) -> Path:
@@ -77,8 +152,20 @@ def init_mfm(
     annealed = AnnealedTarget(target_log_prob=target_log_prob, base_log_prob=base.log_prob)
 
     if resume_from is not None:
-        ckpt = load_pickle_checkpoint(resume_from)
-        ckpt_model = MFMCheckpoint(**ckpt) if isinstance(ckpt, dict) else ckpt
+        raw_ckpt = load_pickle_checkpoint(resume_from)
+        # Migration-aware normalization keeps legacy/v1 behavior stable while
+        # providing a single hook point for future checkpoint schema upgrades.
+        ckpt_payload = extract_mfm_checkpoint_payload(raw_ckpt)
+        missing = [name for name in MFM_CHECKPOINT_REQUIRED_FIELDS if name not in ckpt_payload]
+        if missing:
+            missing_str = ", ".join(missing)
+            raise ValueError(
+                f"checkpoint payload is missing required field(s): {missing_str}. "
+                "Checkpoint may be corrupted or from an incompatible runtime."
+            )
+        ckpt_model = MFMCheckpoint(
+            **{name: ckpt_payload[name] for name in MFM_CHECKPOINT_REQUIRED_FIELDS}
+        )
 
         key_loop = jnp.asarray(ckpt_model.key)
         beta = jnp.asarray(ckpt_model.beta)
@@ -89,20 +176,26 @@ def init_mfm(
             grad_log_prob=jnp.asarray(ckpt_model.chain_grad_log_prob),
         )
 
+        flow_fourier_random_override = _resolve_flow_fourier_random_override(
+            raw_value=ckpt_model.flow_fourier_random,
+            key_loop=key_loop,
+            cfg=cfg,
+        )
         flow_state = create_flow_state(
-            key=key,
+            key=key_loop,
             dim=cfg.dim,
             target_log_prob=target_log_prob,
             base_log_prob=base.log_prob,
             net_cfg=cfg.flow_net,
             train_cfg=cfg.flow_train,
-            fourier_random_override=jnp.asarray(ckpt_model.flow_fourier_random),
+            fourier_random_override=flow_fourier_random_override,
         )
         flow_params = jax.tree_util.tree_map(jnp.asarray, ckpt_model.flow_params)
         flow_opt_state = jax.tree_util.tree_map(jnp.asarray, ckpt_model.flow_opt_state)
         flow_state = flow_state.replace(params=flow_params, opt_state=flow_opt_state)
 
-        return key_loop, beta, chain, flow_state, annealed, base, int(ckpt_model.step) + 1
+        checkpoint_step = _validate_checkpoint_step(ckpt_model.step)
+        return key_loop, beta, chain, flow_state, annealed, base, checkpoint_step + 1
 
     key_init, key_flow, key_loop = jax.random.split(key, 3)
 
@@ -217,7 +310,10 @@ def save_mfm_checkpoint(
         flow_opt_state=jax.device_get(flow_state.opt_state),
         flow_fourier_random=jax.device_get(flow_state.model.fourier_random),
     )
-    save_pickle_checkpoint(_checkpoint_path(checkpoint_dir, step), ckpt)
+    save_pickle_checkpoint(
+        _checkpoint_path(checkpoint_dir, step),
+        build_mfm_checkpoint_envelope(ckpt),
+    )
 
 
 def run_mfm(
@@ -235,6 +331,16 @@ def run_mfm(
         init_positions=init_positions,
         resume_from=resume_from,
     )
+
+    if start_step > cfg.n_steps + 1:
+        checkpoint_step = start_step - 1
+        raise ValueError(
+            "checkpoint step "
+            f"{checkpoint_step} exceeds configured n_steps={cfg.n_steps}; "
+            "increase n_steps or resume from an earlier checkpoint."
+        )
+    if start_step == cfg.n_steps + 1:
+        return _empty_mfm_result(chain=chain, beta=beta)
 
     samples_out: list[jax.Array] = []
     betas_out: list[jax.Array] = []

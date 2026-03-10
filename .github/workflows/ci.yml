@@ -14,10 +14,14 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
+      - name: Prompt-routing anti-loop guardrail
+        run: python3 scripts/ci_guardrails.py --routing-only
+      - name: Deferred-policy metadata/freshness guardrail
+        run: python3 scripts/ci_guardrails.py --metadata-only
       - name: Guardrails
         if: github.event_name == 'pull_request'
         run: |
-          python scripts/ci_guardrails.py \
+          python3 scripts/ci_guardrails.py \
             --base "${{ github.event.pull_request.base.sha || github.event.before }}" \
             --head "${{ github.sha }}"
       - name: Install

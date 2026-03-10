@@ -5,7 +5,11 @@ from pathlib import Path
 import jax
 import pytest
 
-from flowmh.checkpointing.pickle_ckpt import load_pickle_checkpoint
+from flowmh.checkpointing.pickle_ckpt import (
+    MFM_CHECKPOINT_KIND,
+    MFM_CHECKPOINT_SCHEMA_VERSION,
+    load_pickle_checkpoint,
+)
 from flowmh.sampler.mfm_sampler import run_mfm
 from tests.helpers.assertions import assert_required_fields
 from tests.helpers.factories import make_gaussian_log_prob_single, make_mfm_cfg
@@ -42,7 +46,15 @@ def test_checkpoint_payload__required_keys_present(tmp_path: Path) -> None:
     assert isinstance(payload, dict)
 
     assert_required_fields(
-        payload,
+        payload, ["kind", "schema_version", "payload"], context="checkpoint envelope"
+    )
+    assert payload["kind"] == MFM_CHECKPOINT_KIND
+    assert payload["schema_version"] == MFM_CHECKPOINT_SCHEMA_VERSION
+    ckpt_payload = payload["payload"]
+    assert isinstance(ckpt_payload, dict)
+
+    assert_required_fields(
+        ckpt_payload,
         [
             "step",
             "key",

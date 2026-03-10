@@ -1,176 +1,113 @@
 # Checklist: Test Stabilization (04)
 
-Objective: get the refactored test suite to a clean, stable, meaningful green state (zero flakes) and document any gating/requirements.
+Objective: prove deterministic, non-flaky confidence for diagnostics threshold gates and keep suite-level green status after post-governance routing.
+
+## Bet Tracking
+
+- Appetite: **small**
+- Now (active cluster): diagnostics threshold repeated-run confidence (`tests/integration/diagnostics/test_paper_parity_metrics.py`) -> **downhill**
+- Not now:
+  - artifact payload compatibility expansion (O2)
+  - automated RC evidence capture from CI/release outputs (O4)
 
 ## Phase 0: Identify The Test Interface (No Code Changes)
 
-- [x] Confirm test runner, CI command, markers, and environment needs.
-  - AC: documented command map exists; markers list is accurate; no hidden external dependencies for unit/integration/e2e.
+- [x] Confirm test runner, markers, and local command map.
+  - AC: command map is explicit and CI-compatible.
   - Verify:
     - `sed -n '1,120p' .github/workflows/ci.yml`
-    - `rg -n "\\[tool\\.pytest\\.ini_options\\]" -n pyproject.toml && tail -n 30 pyproject.toml`
+    - `rg -n "\[tool\.pytest\.ini_options\]" pyproject.toml`
     - `pytest -q --collect-only`
   - Files: N/A
-  - Docs:
-    - `docs/implementation/00_status.md`
-    - `docs/implementation/03_worklog.md`
-    - (if needed) `docs/manifest/10_testing.md`, `docs/manifest/11_ci.md`
-  - Alternatives: N/A
+  - Docs: `docs/implementation/03_worklog.md`
 
 Test command map (current):
 
 ```bash
 # all
-pytest
+PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 pytest -q
 
-# unit (includes unit+slow)
-pytest -m unit
+# unit
+PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 pytest -m unit -q
 
 # fast unit feedback
-pytest -m "unit and not slow"
+PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 pytest -m "unit and not slow" -q
 
 # unit data contracts
-pytest -m unit tests/unit/data_contracts
+PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 pytest -m unit -q tests/unit/data_contracts
 
 # integration
-pytest -m integration
+PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 pytest -m integration -v
 
 # e2e
-pytest -m e2e
+PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 pytest -m e2e -v
 ```
 
 ## Phase 1: Establish Baseline Signal
 
-- [x] Run fast unit suite and record failures (if any).
-  - AC: baseline captured (pass/fail counts and top failure causes).
+- [x] Run unit baseline commands.
+  - AC: fast unit, data contracts, and full unit pass in baseline run.
   - Verify:
-    - `pytest -m "unit and not slow" -q`
-  - Files: N/A
+    - `PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 pytest -m "unit and not slow" -q`
+    - `PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 pytest -m unit -q tests/unit/data_contracts`
+    - `PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 pytest -m unit -q`
+  - Files: none
   - Docs: `docs/implementation/03_worklog.md`
-  - Alternatives: N/A
 
-- [x] Run unit data_contracts suite early and record failures (if any).
-  - AC: baseline captured with actionable failure messages.
+- [x] Run integration and e2e suites once.
+  - AC: integration and e2e are green in the supported local environment.
   - Verify:
-    - `pytest -m unit -q tests/unit/data_contracts`
-  - Files: N/A
+    - `PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 pytest -m integration -v`
+    - `PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 pytest -m e2e -v`
+  - Files: none
   - Docs: `docs/implementation/03_worklog.md`
-  - Alternatives: N/A
-
-- [x] Run full unit suite (including unit+slow) and record failures (if any).
-  - AC: unit suite baseline captured.
-  - Verify:
-    - `pytest -m unit -q`
-  - Files: N/A
-  - Docs: `docs/implementation/03_worklog.md`
-  - Alternatives: N/A
 
 ## Phase 2: Debug Loop (If Any Failures)
 
-- [ ] Bucket A: fix test infrastructure failures (imports/fixtures/markers/determinism).
-  - AC: infra-related failures eliminated without weakening behavior checks.
+- [x] Bucket A/B/C/D triage performed.
+  - AC: no active failure clusters remained after baseline.
   - Verify:
-    - `pytest -m unit -q` (rerun)
-  - Files: (list actual files changed)
-  - Docs:
-    - `docs/implementation/00_status.md`
-    - `docs/implementation/03_worklog.md`
-  - Alternatives: N/A
+    - baseline command set above (all pass)
+  - Files: none
+  - Docs: `docs/implementation/reports/test_stabilization_final_report.md`
 
-- [ ] Bucket B: fix data contract violations (hard bounds first; minimize threshold changes).
-  - AC: all contract tests pass; any threshold changes are documented and justified.
-  - Verify:
-    - `pytest -m unit -q tests/unit/data_contracts`
-  - Files: (list actual files changed)
-  - Docs:
-    - `docs/manifest/10_testing.md` (if thresholds/policy documented there)
-    - `docs/implementation/03_worklog.md`
-  - Alternatives: N/A
-
-- [ ] Bucket C: fix real behavioral mismatches (production bugs/spec drift).
-  - AC: fix isolated; tests prove the intended behavior; no regressions.
-  - Verify:
-    - `pytest -m unit -q`
-  - Files: (list actual files changed)
-  - Docs:
-    - `docs/manifest/03_decisions.md` (if policy-level decision)
-    - `docs/implementation/03_worklog.md`
-  - Alternatives: N/A
-
-- [ ] Bucket D: de-brittle over-specified tests while keeping signal.
-  - AC: tests assert stable behavior and invariants; failures are actionable.
-  - Verify:
-    - `pytest -m unit -q`
-  - Files: (list actual files changed)
-  - Docs: `docs/implementation/03_worklog.md`
-  - Alternatives: N/A
-
-## Phase 3: Integration and E2E
-
-- [x] Run integration suite; fix failures or gate behind explicit requirements.
-  - AC: integration suite is green in supported env, or properly skipped with documented reasons.
-  - Verify:
-    - `pytest -m integration -v`
-  - Files: (list actual files changed)
-  - Docs:
-    - `docs/manifest/10_testing.md` (if gating/requirements added)
-    - `docs/implementation/03_worklog.md`
-  - Alternatives: N/A
-
-- [x] Run e2e suite; fix failures or gate behind explicit requirements.
-  - AC: e2e suite is green for critical flow(s), or gated behind opt-in marker with docs.
-  - Verify:
-    - `pytest -m e2e -v`
-  - Files: (list actual files changed)
-  - Docs:
-    - `docs/manifest/10_testing.md`
-    - `docs/implementation/03_worklog.md`
-  - Alternatives: N/A
-
-## Phase 4: Flake Proof
+## Phase 3: Flake Proof (O1 Confidence)
 
 - [x] Prove unit suite non-flaky (3 runs).
   - AC: `pytest -m unit` passes 3/3.
   - Verify:
-    - `pytest -m unit -q` (x3)
-  - Files: N/A
-  - Docs: `docs/implementation/03_worklog.md`
-  - Alternatives: N/A
+    - `for i in 1 2 3; do PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 pytest -m unit -q; done`
+  - Files: none
+  - Docs: `docs/implementation/reports/test_stabilization_final_report.md`
 
-- [x] Prove unit data_contracts non-flaky (3 runs).
-  - AC: `pytest -m unit tests/unit/data_contracts` passes 3/3.
+- [x] Prove diagnostics integration suite non-flaky (3 runs).
+  - AC: diagnostics integration module passes 3/3.
   - Verify:
-    - `pytest -m unit -q tests/unit/data_contracts` (x3)
-  - Files: N/A
-  - Docs: `docs/implementation/03_worklog.md`
-  - Alternatives: N/A
+    - `for i in 1 2 3; do PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 pytest -m integration -q tests/integration/diagnostics/test_paper_parity_metrics.py; done`
+  - Files: none
+  - Docs: `docs/implementation/reports/test_stabilization_final_report.md`
 
-- [x] Prove previously failing test(s) non-flaky (5 runs).
-  - AC: each previously failing test passes 5/5.
+- [x] Prove high-risk threshold test non-flaky (5 runs).
+  - AC: `test_mfm_outputs__seed0__meets_threshold_policy` passes 5/5.
   - Verify:
-    - `pytest -q <failing_test_path>::<test_name>` (x5)
-  - Files: N/A
-  - Docs: `docs/implementation/03_worklog.md`
-  - Alternatives: N/A
+    - `for i in 1 2 3 4 5; do PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 pytest -m integration -q tests/integration/diagnostics/test_paper_parity_metrics.py::test_mfm_outputs__seed0__meets_threshold_policy; done`
+  - Files: none
+  - Docs: `docs/implementation/reports/test_stabilization_final_report.md`
 
-## Phase 5: Guardrails + Final Report
+## Phase 4: Guardrails + Final Report
 
-- [ ] Update CI guardrails: changes to tests/CI/runtime behavior require updating `docs/implementation/00_status.md` and this checklist.
-  - AC: CI fails on PRs that modify `tests/`, `.github/workflows/`, or `flowmh/` without required docs updates.
+- [x] Re-verify docs/CI guardrails for this packet.
+  - AC: guardrail check passes in current worktree.
   - Verify:
     - `python3 scripts/ci_guardrails.py --base HEAD --worktree`
-  - Files: (list actual files changed)
-  - Docs:
-    - `docs/manifest/11_ci.md`
-    - `docs/implementation/03_worklog.md`
-  - Alternatives: manual review only (rejected)
+  - Files: none
+  - Docs: `docs/implementation/03_worklog.md`
 
-- [ ] Write final stabilization report.
-  - AC: report covers failures, root causes, fixes, gating, and run commands.
-  - Verify: N/A
+- [x] Update stabilization final report and project tracking docs.
+  - AC: report includes baseline, root-cause summary, repeated-run evidence, and command map.
+  - Verify: manual review
   - Files:
     - `docs/implementation/reports/test_stabilization_final_report.md`
-  - Docs:
     - `docs/implementation/00_status.md`
     - `docs/implementation/03_worklog.md`
-  - Alternatives: N/A
+  - Docs: N/A

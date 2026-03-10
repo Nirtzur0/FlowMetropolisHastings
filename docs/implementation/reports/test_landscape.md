@@ -2,7 +2,32 @@
 
 Scope: current production library under `flowmh/` and current test suite under `tests/`.
 
-Last verified: 2026-02-06 (local)
+Last verified (baseline inventory): 2026-02-06 (local). Addenda updated through 2026-02-09.
+
+## 2026-02-08 Addendum (Threshold Policy Packet)
+
+- Added release-facing diagnostics threshold gates for `ESS`, `KSD`, and `MMD`.
+  - Evidence:
+    - `tests/unit/tempering/test_ess.py::test_next_beta_from_ess__policy_target_frac_0p70__stays_within_release_band`
+    - `tests/integration/diagnostics/test_paper_parity_metrics.py::test_mfm_outputs__seed0__meets_threshold_policy`
+    - `tests/integration/diagnostics/test_paper_parity_metrics.py::test_mfm_outputs__seed_set__stays_within_calibrated_threshold_envelope`
+- Added command-source mappings for threshold gates in:
+  - `docs/manifest/10_testing.md`
+  - `docs/manifest/09_runbook.md`
+  - `docs/implementation/checklists/06_release_readiness.md`
+- Risk area update:
+  - metrics-policy gap (ESS/KSD/MMD numeric thresholds) moved from open strategy risk to enforced test contract.
+
+## 2026-02-09 Addendum (Checkpoint Migration Contract Packet)
+
+- Added migration-hook contract coverage for checkpoint resume boundaries:
+  - `tests/integration/data_contracts/test_persistence_contracts.py::test_resume_from_checkpoint__v1_migrator_override__controls_normalized_payload`
+  - `tests/integration/data_contracts/test_persistence_contracts.py::test_resume_from_checkpoint__legacy_migrator_override__controls_normalized_payload`
+  - `tests/integration/data_contracts/test_persistence_contracts.py::test_resume_from_checkpoint__invalid_migrator_output__raises`
+- Release evidence mapping now captures migration-contract execution:
+  - `.github/workflows/release.yml` writes `checkpoint_migration_contracts.txt` under `checkpoint_compatibility`.
+- Risk area update:
+  - migration hook semantics moved from docs-only to executable integration contracts with release-evidence capture.
 
 ## Test frameworks and conventions
 
@@ -233,3 +258,11 @@ Where to improve structure and maintainability (while keeping behavioral focus):
   - CNF forward/inverse roundtrip on a controlled/simple vector field net config
   - global kernel `imh` path correctness on a Gaussian target
   - MALA PyTree support on a simple PyTree position (e.g., dict/tuple)
+
+## 2026-02-09 Addendum (Prompt-09 O2 Compatibility Contracts)
+
+- Added explicit artifact-compatibility contract coverage:
+  - `tests/unit/artifacts/test_schemas.py` for schema-version gate and additive-field tolerance.
+  - `tests/e2e/data_contracts/test_cli_artifact_outputs.py::test_cli_artifacts__additive_fields__remain_loadable` for end-to-end additive-field/key tolerance.
+- Artifact contract gap status:
+  - O2 compatibility-contract gap is now closed for current `v1` artifact surfaces.

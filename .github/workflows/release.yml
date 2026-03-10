@@ -1,0 +1,171 @@
+name: release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    env:
+      EVIDENCE_DIR: .release-evidence
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Prepare RC evidence workspace
+        run: mkdir -p "${EVIDENCE_DIR}"
+
+      - name: Install
+        id: install
+        run: |
+          set -o pipefail
+          python -m pip install --upgrade pip
+          python -m pip install -e ".[dev]"
+          python -m pip install build
+          {
+            echo "python=$(python --version 2>&1)"
+            echo "pip=$(python -m pip --version)"
+            echo "runner_os=${RUNNER_OS}"
+            echo "runner_arch=${RUNNER_ARCH}"
+            echo "github_sha=${GITHUB_SHA}"
+            echo "github_ref=${GITHUB_REF}"
+            echo "github_ref_name=${GITHUB_REF_NAME}"
+          } | tee "${EVIDENCE_DIR}/environment.txt"
+
+      - name: Lint
+        id: lint
+        run: |
+          set -o pipefail
+          ruff check . | tee "${EVIDENCE_DIR}/lint.txt"
+
+      - name: Format
+        id: format
+        run: |
+          set -o pipefail
+          ruff format --check . | tee "${EVIDENCE_DIR}/format.txt"
+
+      - name: Typecheck
+        id: typecheck
+        run: |
+          set -o pipefail
+          pyright | tee "${EVIDENCE_DIR}/typecheck.txt"
+
+      - name: Tests
+        id: tests
+        env:
+          PYTEST_DISABLE_PLUGIN_AUTOLOAD: "1"
+        run: |
+          set -o pipefail
+          pytest -q | tee "${EVIDENCE_DIR}/tests.txt"
+
+      - name: Diagnostics threshold gates
+        id: threshold_gates
+        env:
+          PYTEST_DISABLE_PLUGIN_AUTOLOAD: "1"
+        run: |
+          set -o pipefail
+          pytest -m unit -q tests/unit/tempering/test_ess.py::test_next_beta_from_ess__policy_target_frac_0p70__stays_within_release_band \
+            | tee "${EVIDENCE_DIR}/threshold_unit_ess.txt"
+          pytest -m integration -q tests/integration/diagnostics/test_paper_parity_metrics.py \
+            | tee "${EVIDENCE_DIR}/threshold_integration_diagnostics.txt"
+
+      - name: Artifact compatibility gates
+        id: artifact_compatibility
+        env:
+          PYTEST_DISABLE_PLUGIN_AUTOLOAD: "1"
+        run: |
+          set -o pipefail
+          pytest -m unit -q tests/unit/artifacts/test_schemas.py \
+            | tee "${EVIDENCE_DIR}/compatibility_unit_artifacts.txt"
+          pytest -m e2e -q tests/e2e/data_contracts/test_cli_artifact_outputs.py::test_cli_artifacts__additive_fields__remain_loadable \
+            | tee "${EVIDENCE_DIR}/compatibility_e2e_artifacts.txt"
+
+      - name: Checkpoint compatibility gates
+        id: checkpoint_compatibility
+        env:
+          PYTEST_DISABLE_PLUGIN_AUTOLOAD: "1"
+        run: |
+          set -o pipefail
+          pytest -m integration -q tests/integration/data_contracts/test_boundary_payload_contracts.py \
+            | tee "${EVIDENCE_DIR}/checkpoint_boundary_contract.txt"
+          pytest -m integration -q tests/integration/data_contracts/test_persistence_contracts.py::test_resume_from_checkpoint__unsupported_schema_version__raises \
+            | tee "${EVIDENCE_DIR}/checkpoint_unsupported_version.txt"
+          pytest -m integration -q tests/integration/data_contracts/test_persistence_contracts.py::test_resume_from_checkpoint__v1_migrator_override__controls_normalized_payload tests/integration/data_contracts/test_persistence_contracts.py::test_resume_from_checkpoint__legacy_migrator_override__controls_normalized_payload tests/integration/data_contracts/test_persistence_contracts.py::test_resume_from_checkpoint__invalid_migrator_output__raises \
+            | tee "${EVIDENCE_DIR}/checkpoint_migration_contracts.txt"
+
+      - name: Build dist
+        id: build
+        run: |
+          set -o pipefail
+          python -m build | tee "${EVIDENCE_DIR}/build.txt"
+
+      - name: Build RC evidence summary
+        if: always()
+        run: |
+          {
+            echo "# RC Evidence Summary"
+            echo
+            echo "- Workflow run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+            echo "- Commit: \`${{ github.sha }}\`"
+            echo "- Ref: \`${{ github.ref }}\`"
+            echo "- Ref name: \`${{ github.ref_name }}\`"
+            echo
+            echo "## Step outcomes"
+            echo "| Step | Outcome |"
+            echo "| --- | --- |"
+            echo "| install | ${{ steps.install.outcome }} |"
+            echo "| lint | ${{ steps.lint.outcome }} |"
+            echo "| format | ${{ steps.format.outcome }} |"
+            echo "| typecheck | ${{ steps.typecheck.outcome }} |"
+            echo "| tests | ${{ steps.tests.outcome }} |"
+            echo "| threshold_gates | ${{ steps.threshold_gates.outcome }} |"
+            echo "| artifact_compatibility | ${{ steps.artifact_compatibility.outcome }} |"
+            echo "| checkpoint_compatibility | ${{ steps.checkpoint_compatibility.outcome }} |"
+            echo "| build | ${{ steps.build.outcome }} |"
+            echo
+            echo "## Evidence files"
+            echo "- environment.txt"
+            echo "- lint.txt"
+            echo "- format.txt"
+            echo "- typecheck.txt"
+            echo "- tests.txt"
+            echo "- threshold_unit_ess.txt"
+            echo "- threshold_integration_diagnostics.txt"
+            echo "- compatibility_unit_artifacts.txt"
+            echo "- compatibility_e2e_artifacts.txt"
+            echo "- checkpoint_boundary_contract.txt"
+            echo "- checkpoint_unsupported_version.txt"
+            echo "- checkpoint_migration_contracts.txt"
+            echo "- build.txt"
+          } > "${EVIDENCE_DIR}/rc_evidence_summary.md"
+
+      - name: Upload RC evidence artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: rc-evidence-${{ github.run_id }}
+          path: ${{ env.EVIDENCE_DIR }}/*
+
+      - name: Upload dist artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: dist-${{ github.ref_name }}
+          path: dist/*
+
+      - name: Create GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v') && success()
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*
+          generate_release_notes: true

@@ -16,6 +16,6 @@ dist/
 .coverage.*
 htmlcov/
 
-artifacts/
+/artifacts/
 
 tmp/pdfs/

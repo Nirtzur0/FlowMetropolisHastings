@@ -38,3 +38,17 @@ def test_next_beta_from_ess__reduces_ess_to_target_band() -> None:
     # Bisection is approximate; accept a modest tolerance band.
     assert ess <= target + 5.0
     assert ess >= target - 10.0
+
+
+def test_next_beta_from_ess__policy_target_frac_0p70__stays_within_release_band() -> None:
+    """Threshold-policy gate for ESS calibration used by release docs/checklists."""
+    key = jax.random.PRNGKey(123)
+    n = 128
+    log_ratio = jax.random.normal(key, shape=(n,))
+    cfg = ESSTemperingConfig(ess_frac=0.70, max_bisect_iter=60, tol=1e-8)
+
+    beta_next = next_beta_from_ess(beta_prev=jnp.array(0.0), log_ratio=log_ratio, cfg=cfg)
+    ess = float(effective_sample_size_from_logw(beta_next * log_ratio))
+    ess_ratio = ess / float(n)
+
+    assert 0.60 <= ess_ratio <= 0.75, (ess_ratio, float(beta_next))

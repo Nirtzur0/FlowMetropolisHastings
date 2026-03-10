@@ -1,31 +1,42 @@
 # Tech Stack
 
-The default stack in the prompt template is oriented to service-backed apps. This project is **library-first** (MCMC + CNF sampling). We still adopt the same rigor: typed boundaries, CI gating, observability, and reproducible execution.
+FlowMH is a library-first sampling project. This page describes the stack that is implemented now and the stack that is explicitly deferred.
 
-## Option A: Simplest Robust (Recommended)
+## Implemented Stack (Current)
 
-- Runtime: Python 3.11+
+- Runtime: Python `3.11+` (`pyproject.toml`)
 - Numerical backend: JAX
-- NN: Flax (model definition), Optax (optimizers)
-- ODE: Diffrax (preferred); fallback to `jax.experimental.ode.odeint` for minimal installs
-- Config + validation: Pydantic v2 + pydantic-settings
-- CLI: Typer (thin wrapper around library APIs)
-- Logging: stdlib logging + JSON formatter (or structlog)
-- Testing: pytest
-- Lint/format: Ruff (incl. formatter)
-- Typecheck: Pyright (strict at boundaries)
-- CI: GitHub Actions
+- Model/training: Flax + Optax
+- ODE integration: `jax.experimental.ode.odeint` (`flowmh/flow/cnf.py`)
+- Configuration:
+  - `pydantic` models for local sampler config (`RunConfig`, `MALAConfig`)
+  - dataclass-based configs for MFM internals (`MFMConfig` and nested structs)
+- CLI:
+  - `flowmh run --config ...` command (`flowmh/cli.py`)
+  - console script entrypoint via `pyproject.toml`
+- Persistence: pickle checkpoint files (`flowmh/checkpointing/pickle_ckpt.py`)
+- Artifact export pipeline:
+  - schema-validated `config.json`, `metrics.jsonl`, `samples.npz` (`flowmh/artifacts/*`)
+- Testing: pytest with marker-based suites (`unit`, `integration`, `e2e`, `slow`)
+- Lint/format: Ruff
+- Typecheck: Pyright
+- CI: GitHub Actions (`.github/workflows/ci.yml`)
 
-## Option B: More Scalable/Advanced
+## Deferred / Planned Stack (Not Yet Implemented)
 
-Everything in Option A, plus:
+- Structured runtime logging sinks and tracing integration
+- Diffrax-based ODE backend option
 
-- Orchestrated experiment runner:
-  - FastAPI for job submission and artifact browsing
-  - Postgres for run metadata
-  - Redis + RQ/Arq for background jobs
-  - S3-compatible object store for artifacts
-  - OpenTelemetry + Prometheus metrics
+These are tracked in milestone/checklist docs and should not be treated as currently shipped runtime surfaces.
 
-This is useful for teams running many long jobs, but it is not needed to make the algorithm useful.
+## Option B (Future Scale-Out)
 
+If project scope expands from library to service/orchestrated runtime, candidate additions are:
+
+- FastAPI for job submission/status
+- Postgres for run metadata
+- Queue layer (Redis + worker)
+- Object storage for artifacts
+- OpenTelemetry/Prometheus for telemetry
+
+This is not part of the current repository runtime.

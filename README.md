@@ -1,10 +1,10 @@
 # FlowMH
 
-JAX-first **Markovian Flow Matching (MFM)** sampling library for robust MCMC on hard, unnormalized targets.
+JAX-first **Markovian Flow Matching (MFM)** research library for studying local/global MCMC on unnormalized targets.
 
-FlowMH is for applied inference work and research prototypes where you want a **testable**, **reproducible** sampler that mixes local MCMC moves with a **flow-informed global MH** step trained on-the-fly.
+FlowMH currently positions itself as a **testable**, **reproducible** sampler scaffold with local MALA moves, a flow-informed global MH step, paper-derived benchmark targets, and strong contract coverage. Its hard-target performance story is still under active audit and should be treated as a benchmark-in-progress rather than an established result.
 
-**Quick links:** [Docs index](./docs/INDEX.md) · [Overview](./docs/manifest/00_overview.md) · [Architecture](./docs/manifest/01_architecture.md) · [Testing](./docs/manifest/10_testing.md) · [CI](./.github/workflows/ci.yml) · [Paper (PDF)](./NeurIPS-2024-markovian-flow-matching-accelerating-mcmc-with-continuous-normalizing-flows-Paper-Conference.pdf)
+**Quick links:** [Docs index](./docs/INDEX.md) · [Overview](./docs/manifest/00_overview.md) · [Architecture](./docs/manifest/01_architecture.md) · [Testing](./docs/manifest/10_testing.md) · [Research audit](./docs/implementation/reports/repo_audit.md) · [Literature review](./docs/manifest/20_literature_review.md) · [CI](./.github/workflows/ci.yml) · [Contributing](./CONTRIBUTING.md) · [Changelog](./CHANGELOG.md) · [Paper (PDF)](./NeurIPS-2024-markovian-flow-matching-accelerating-mcmc-with-continuous-normalizing-flows-Paper-Conference.pdf)
 
 ## What’s in the box
 
@@ -17,6 +17,11 @@ FlowMH is for applied inference work and research prototypes where you want a **
 ## Status
 
 This is an early, library-first MVP with a strong test/CI posture. The design docs are treated as source-of-truth for module boundaries and contracts. See `./docs/implementation/00_status.md` for the always-current execution snapshot.
+
+Current research status:
+- sampler math and contract coverage are in good shape
+- paper-derived benchmark targets are now internalized
+- current reproduced benchmark evidence does **not** yet justify broad claims of superior hard-target performance
 
 ## Quickstart 🚀
 
@@ -98,6 +103,19 @@ print(out.samples.shape)  # (n_steps, n_chains, dim)
 print(out.betas.shape)    # (n_steps,)
 ```
 
+#### 3) CLI run with artifact export
+
+Create a run config JSON (schema in `docs/reference/cli.md`), then run:
+
+```bash
+flowmh run --config path/to/config.json
+```
+
+This writes:
+- `config.json`
+- `metrics.jsonl`
+- `samples.npz`
+
 ## Usage
 
 ### Public API
@@ -109,6 +127,14 @@ The top-level package exports the primary entry points:
 - `flowmh.Target` (protocol for target distributions)
 
 See `./docs/manifest/04_api_contracts.md` for the contract-level view.
+
+### CLI
+
+FlowMH also provides a CLI entrypoint:
+
+```bash
+flowmh run --config path/to/config.json
+```
 
 ### Checkpointing and resume (MFM)
 
@@ -184,6 +210,36 @@ python3 -m pip install -e ".[dev]"
 pre-commit install
 ```
 
+### Contributor quickstart
+
+Run this sequence from a clean checkout:
+
+```bash
+python3 -m pip install -e ".[dev]"
+ruff check .
+ruff format --check .
+pyright
+PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 pytest -q
+```
+
+Smoke-run the canonical contributor example:
+
+```bash
+python3 scripts/run_mfm_mixture_example.py
+```
+
+Run the paper-derived benchmark harness:
+
+```bash
+python3 scripts/run_paper_benchmarks.py --benchmark mixture_4 --n-steps 128 --n-chains 128 --kq 99 --local-step-size 0.2 --trace-estimator exact
+```
+
+Then read:
+- `./CONTRIBUTING.md` for contribution workflow and docs update requirements.
+- `./docs/manifest/09_runbook.md` for command map details.
+- `./docs/troubleshooting.md` for known local environment failures.
+- `./docs/implementation/00_status.md` and `./docs/implementation/03_worklog.md` for current execution context.
+
 ## Repo docs model 📚
 
 Docs are intentionally split into two layers:
@@ -200,16 +256,15 @@ One notable convention: CI enforces **docs guardrails** when production code or 
 flowmh/        # library code (samplers, kernels, flow, targets, diagnostics, checkpointing)
 tests/         # unit/integration/e2e suites (marker-driven)
 docs/          # manifest (stable) + implementation (tracking)
-scripts/       # CI guardrails
+scripts/       # CI guardrails + runnable examples
 ```
 
 </details>
 
-## TODO (repo hygiene)
+## Contributing
 
-- Add an explicit `./LICENSE` file (the package metadata declares MIT, but the license text file is not present).
-- Add `CONTRIBUTING.md` with dev workflow + expectations (CI guardrails, test markers, formatting/typechecking).
-- Add one runnable example script under `./scripts/` or `./docs/` that demonstrates MFM on a multimodal toy target (library already contains `flowmh.targets.mixture.make_4_mode_mixture`).
+Use `./CONTRIBUTING.md` as the canonical contributor workflow.
+For every PR, run the quality gates, run the example script, and keep implementation tracking docs synchronized.
 
 ## Acknowledgments / References
 
@@ -217,4 +272,4 @@ scripts/       # CI guardrails
 
 ## License
 
-MIT is declared in `pyproject.toml`, but a `LICENSE` file is currently missing. See TODO above.
+MIT. See `./LICENSE`.

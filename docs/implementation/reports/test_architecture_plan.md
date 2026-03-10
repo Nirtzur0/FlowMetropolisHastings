@@ -285,3 +285,36 @@ Commit 5: cleanup
 - [ ] Add required `data_contracts/` modules (unit/integration/e2e) using shared assertion helpers.
   - AC: contract failures show actionable context strings and samples of offending values.
 
+## 2026-02-08 Addendum (Prompt-09 Threshold Packet)
+
+- Added a dedicated diagnostics-threshold cluster under existing architecture:
+  - integration calibration + enforcement gates in `tests/integration/diagnostics/test_paper_parity_metrics.py`
+  - ESS threshold policy gate in `tests/unit/tempering/test_ess.py`
+- Command-source evidence was synchronized so threshold gates are runnable from:
+  - `docs/manifest/09_runbook.md`
+  - `docs/manifest/10_testing.md`
+  - `docs/implementation/checklists/06_release_readiness.md`
+- Architecture boundary note:
+  - no new top-level folders were required; threshold policy is implemented as contract tests within existing `unit` + `integration` diagnostics boundaries.
+
+## 2026-02-09 Addendum (Prompt-09 O2 Compatibility Contracts)
+
+- Architecture scope change:
+  - no new test-layer folders were added; compatibility coverage was integrated into existing artifact contract modules.
+- Added contract responsibilities:
+  - `tests/unit/artifacts/test_schemas.py`: schema evolution guardrails (`schema_version` rejection + additive-field tolerance).
+  - `tests/e2e/data_contracts/test_cli_artifact_outputs.py`: CLI artifact compatibility behavior under additive payload changes.
+- Routing impact:
+  - O2 compatibility-contract objective is now complete; next packet is rerouted away from repeated implementation loops.
+
+## 2026-02-09 Addendum (Prompt-09 B18 Migration Contracts)
+
+- Architecture scope change:
+  - no new folders were required; migration behavior was covered within existing checkpoint persistence contracts.
+- Added contract responsibilities:
+  - `tests/integration/data_contracts/test_persistence_contracts.py` now validates:
+    - `v1` migrator dispatch controls normalized payload semantics,
+    - legacy migrator dispatch controls normalized payload semantics,
+    - invalid migrator outputs fail fast with a typed contract error.
+- Release-evidence alignment:
+  - `checkpoint_compatibility` workflow evidence now includes `checkpoint_migration_contracts.txt` so migration contract checks are captured in RC artifacts.

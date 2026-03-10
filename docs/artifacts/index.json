@@ -1,0 +1,164 @@
+{
+  "version": 1,
+  "artifacts": [
+    {
+      "id": "art-001-mfm-paper-neurips-2024",
+      "kind": "paper",
+      "title": "Markovian Flow Matching: Accelerating MCMC with Continuous Normalizing Flows",
+      "url": "local://NeurIPS-2024-markovian-flow-matching-accelerating-mcmc-with-continuous-normalizing-flows-Paper-Conference.pdf",
+      "retrieved_at": "2026-02-08T22:19:56Z",
+      "sha256": "4380b6296710a15e93493d4ba5a8a0497fbcb1a2672fbbc498c23fc5518cb965",
+      "content_type": "application/pdf",
+      "local_path": "NeurIPS-2024-markovian-flow-matching-accelerating-mcmc-with-continuous-normalizing-flows-Paper-Conference.pdf",
+      "tags": ["algorithm", "reference", "mfm"],
+      "notes": "Primary algorithm reference context for MFM feature expectations."
+    },
+    {
+      "id": "art-002-semver-v2-spec",
+      "kind": "web_page",
+      "title": "Semantic Versioning 2.0.0",
+      "url": "https://semver.org/spec/v2.0.0.html",
+      "retrieved_at": "2026-02-08T22:19:56Z",
+      "tags": ["release", "versioning"],
+      "notes": "Reference for docs/reference/versioning_policy.md."
+    },
+    {
+      "id": "art-003-gh-action-release-doc",
+      "kind": "code_ref",
+      "title": "softprops/action-gh-release",
+      "url": "https://github.com/softprops/action-gh-release",
+      "retrieved_at": "2026-02-08T22:19:56Z",
+      "tags": ["ci", "release", "github-actions"],
+      "notes": "Reference action used by .github/workflows/release.yml for GitHub release publication."
+    },
+    {
+      "id": "art-004-pypi-trusted-publishing",
+      "kind": "web_page",
+      "title": "PyPI Trusted Publishers",
+      "url": "https://docs.pypi.org/trusted-publishers/",
+      "retrieved_at": "2026-02-08T22:19:56Z",
+      "tags": ["release", "pypi", "publishing"],
+      "notes": "Candidate reference for package-index publish policy if distribution expands beyond GitHub Releases."
+    },
+    {
+      "id": "art-005-mfm-reference-repo",
+      "kind": "code_ref",
+      "title": "albcab/mfm reference implementation",
+      "url": "https://github.com/albcab/mfm",
+      "retrieved_at": "2026-03-10T12:00:00Z",
+      "source": {
+        "github_permalink": "https://github.com/albcab/mfm/tree/d2c69c062e2cad32287b034d48d3f47e6fdf79be"
+      },
+      "tags": ["algorithm", "benchmarks", "reference-code"],
+      "notes": "Reference benchmark definitions and hyperparameter surface used by the NeurIPS 2024 MFM paper."
+    },
+    {
+      "id": "art-006-finpines-dataset",
+      "kind": "dataset",
+      "title": "Finnish pines benchmark coordinates",
+      "url": "https://raw.githubusercontent.com/albcab/mfm/master/finpines.csv",
+      "retrieved_at": "2026-03-10T12:00:00Z",
+      "tags": ["dataset", "benchmark", "lgcp"],
+      "notes": "Coordinate file used by the reference MFM repo for the LGCP benchmark. Vendored locally under flowmh.targets.data."
+    },
+    {
+      "id": "art-007-flow-matching-paper",
+      "kind": "paper",
+      "title": "Flow Matching for Generative Modeling",
+      "url": "https://openreview.net/forum?id=PqvMRDCJT9t",
+      "retrieved_at": "2026-03-10T12:00:00Z",
+      "source": {
+        "arxiv": "2210.02747"
+      },
+      "tags": ["paper", "flow-matching", "cnf"],
+      "notes": "Primary source for the conditional flow matching objective and optimal transport path used by FlowMH."
+    },
+    {
+      "id": "art-008-neural-ode-paper",
+      "kind": "paper",
+      "title": "Neural Ordinary Differential Equations",
+      "url": "https://arxiv.org/abs/1806.07366",
+      "retrieved_at": "2026-03-10T12:00:00Z",
+      "source": {
+        "arxiv": "1806.07366"
+      },
+      "tags": ["paper", "neural-ode", "cnf"],
+      "notes": "Primary source for neural ODE dynamics and continuous-depth parameterization."
+    },
+    {
+      "id": "art-009-ffjord-paper",
+      "kind": "paper",
+      "title": "FFJORD: Free-form Continuous Dynamics for Scalable Reversible Generative Models",
+      "url": "https://openreview.net/forum?id=rJxgknCcK7",
+      "retrieved_at": "2026-03-10T12:00:00Z",
+      "tags": ["paper", "cnf", "logdet"],
+      "notes": "Primary source for continuous normalizing flow likelihood/log-determinant estimation and Hutchinson-trace usage."
+    },
+    {
+      "id": "art-010-mala-reference",
+      "kind": "paper",
+      "title": "Exponential Convergence of Langevin Distributions and Their Discrete Approximations",
+      "url": "https://www2.stat.duke.edu/~scs/Courses/Stat376/Papers/Langevin/RobertsTweedieBernoulli1996.pdf",
+      "retrieved_at": "2026-03-10T12:00:00Z",
+      "source": {
+        "doi": "10.2307/3318418"
+      },
+      "tags": ["paper", "mala", "langevin"],
+      "notes": "Classical reference for Langevin diffusion discretizations and the Metropolis-adjusted variant."
+    },
+    {
+      "id": "art-011-ksd-paper",
+      "kind": "paper",
+      "title": "Measuring Sample Quality with Stein's Method",
+      "url": "https://proceedings.neurips.cc/paper/2015/file/698d51a19d8a121ce581499d7b701668-Paper.pdf",
+      "retrieved_at": "2026-03-10T12:00:00Z",
+      "tags": ["paper", "ksd", "diagnostics"],
+      "notes": "Primary source for KSD-style sample quality diagnostics used in the audit."
+    },
+    {
+      "id": "art-012-mmd-paper",
+      "kind": "paper",
+      "title": "A Kernel Two-Sample Test",
+      "url": "https://www.jmlr.org/papers/v13/gretton12a.html",
+      "retrieved_at": "2026-03-10T12:00:00Z",
+      "tags": ["paper", "mmd", "diagnostics"],
+      "notes": "Primary source for MMD-based discrepancy measurement used in synthetic benchmark comparisons."
+    },
+    {
+      "id": "art-013-neutra-paper",
+      "kind": "paper",
+      "title": "NeuTra-lizing Bad Geometry in Hamiltonian Monte Carlo Using Neural Transport",
+      "url": "https://arxiv.org/abs/1903.03704",
+      "retrieved_at": "2026-03-10T12:00:00Z",
+      "source": {
+        "arxiv": "1903.03704"
+      },
+      "tags": ["paper", "neural-transport", "baseline"],
+      "notes": "Reference neural-transport MCMC baseline for evaluating the novelty and scope of FlowMH claims."
+    },
+    {
+      "id": "art-014-lgcp-paper",
+      "kind": "paper",
+      "title": "Log Gaussian Cox Processes",
+      "url": "https://doi.org/10.1111/1467-9469.00115",
+      "retrieved_at": "2026-03-10T12:00:00Z",
+      "source": {
+        "doi": "10.1111/1467-9469.00115"
+      },
+      "tags": ["paper", "lgcp", "benchmark"],
+      "notes": "Primary source for the LGCP benchmark parameterization used in the audit."
+    },
+    {
+      "id": "art-015-allen-cahn-paper",
+      "kind": "paper",
+      "title": "An Eyring-Kramers Law for the Stochastic Allen-Cahn Equation in Dimension Two",
+      "url": "https://doi.org/10.1214/17-EJP54",
+      "retrieved_at": "2026-03-10T12:00:00Z",
+      "source": {
+        "doi": "10.1214/17-EJP54"
+      },
+      "tags": ["paper", "allen-cahn", "benchmark"],
+      "notes": "Benchmark-domain source cited by the MFM paper for the stochastic Allen-Cahn system."
+    }
+  ]
+}
