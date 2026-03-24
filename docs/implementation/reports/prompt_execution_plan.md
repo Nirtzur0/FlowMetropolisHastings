@@ -1,5 +1,36 @@
 # Prompt Execution Plan (Prompt-00 Reroute, Non-Repeating)
 
+## 2026-03-22 Current Override Packet
+
+- Trigger: explicit user request for a repo logo with an Apple-inspired design language.
+- Inferred cycle stage: `Build`
+- Appetite: `small`
+
+### Immediate Prompt IDs (Ordered)
+
+1. `prompt-02-app-development-playbook`
+2. `prompt-05-readme-onboarding`
+
+### Why now
+
+- No reusable repository logo asset exists in the current tree.
+- `README.md` is the highest-value surface for a conservative first integration.
+
+### Expected Deliverables In This Packet
+
+- `docs/assets/branding/flowmh-logo.svg`
+- `README.md`
+- `docs/manifest/03_decisions.md`
+- `docs/implementation/checklists/01_plan.md`
+- `docs/implementation/00_status.md`
+- `docs/implementation/03_worklog.md`
+
+### Deferred / Not Now
+
+- bitmap/logo export variants committed to the repo
+- social/share-card artwork
+- a full brand system beyond the single repo logo
+
 - Generated: `2026-02-09`
 - Target repo: `/Users/nirtzur/Documents/projects/FlowMH`
 - Routing mode: prompt-first (manual Prompt-00 scoring from current repo evidence)

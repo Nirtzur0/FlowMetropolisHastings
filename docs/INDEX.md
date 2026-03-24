@@ -2,7 +2,7 @@
 
 FlowMH is a JAX-first Markovian Flow Matching sampling library for researchers and practitioners who need robust MCMC workflows with reproducible engineering guardrails.
 
-Quick Links: [Getting Started](./getting_started/quickstart.md) · [Tutorials](./tutorials/README.md) · [How-To](./how_to/run_end_to_end.md) · [Reference](./reference/configuration.md) · [Troubleshooting](./troubleshooting.md) · [Contributing](../CONTRIBUTING.md)
+Quick Links: [Understanding FlowMH](./explanation/understanding_flowmh.md) · [Getting Started](./getting_started/quickstart.md) · [Tutorials](./tutorials/README.md) · [How-To](./how_to/run_end_to_end.md) · [Reference](./reference/configuration.md) · [Troubleshooting](./troubleshooting.md) · [Contributing](../CONTRIBUTING.md)
 
 ## Navigation
 
@@ -23,6 +23,7 @@ Quick Links: [Getting Started](./getting_started/quickstart.md) · [Tutorials](.
   - [Versioning Policy](./reference/versioning_policy.md)
   - [Release Workflow](./reference/release_workflow.md)
 - Explanation
+  - [Understanding FlowMH](./explanation/understanding_flowmh.md)
   - [Architecture](./explanation/architecture.md)
   - [Design Decisions](./explanation/design_decisions.md)
 - Operations
@@ -75,7 +76,7 @@ Implementation (execution tracking):
 
 ## Where To Look Next
 
-- New users: start at [Installation](./getting_started/installation.md) -> [Quickstart](./getting_started/quickstart.md).
+- New users: start at [Understanding FlowMH](./explanation/understanding_flowmh.md), then [Installation](./getting_started/installation.md) -> [Quickstart](./getting_started/quickstart.md).
 - Power users: go to [Configuration](./how_to/configuration.md) -> [Run End-to-End](./how_to/run_end_to_end.md) -> [Interpret Outputs](./how_to/interpret_outputs.md).
 - Contributors: start with [Contributing](../CONTRIBUTING.md), then use [Milestones](./implementation/checklists/02_milestones.md) + [Architecture Coherence](./implementation/checklists/00_architecture_coherence.md).
 

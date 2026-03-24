@@ -2862,3 +2862,62 @@ python3 scripts/run_paper_benchmarks.py --benchmark lgcp_pines --n-steps 8 --n-c
 Next:
 
 - Run repeated-seed benchmark packets with the new runner and artifact JSON outputs before restoring any stronger research-performance claims.
+
+## 2026-03-11 (Docs Front Door: Teaching Doc + README Upgrade)
+
+- Added a new concept-first explanation page:
+  - `docs/explanation/understanding_flowmh.md`
+  - positions FlowMH in the hard-target MCMC landscape
+  - explains the MFM idea, key math, and code map
+  - links repository evidence back to the research audit and literature review
+- Rewrote the repository front page in `README.md`:
+  - moved the teaching doc near the top
+  - tightened the value proposition around reproducibility and inspectability
+  - preserved conservative scientific messaging
+  - added a compact Mermaid pipeline diagram instead of trying to fabricate visuals
+- Refreshed docs navigation in `docs/INDEX.md` to surface the new explanation page as the first conceptual stop.
+- Synchronized the execution snapshot in `docs/implementation/00_status.md`.
+
+Verify:
+
+```bash
+python3 -m compileall flowmh
+ruff check .
+ruff format --check .
+pyright
+PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 pytest -q
+```
+
+Next:
+
+- If the benchmark story improves, update `README.md` and `docs/explanation/understanding_flowmh.md` together so the teaching narrative and public claims stay aligned.
+
+## 2026-03-22 (Branding Packet: Apple-Inspired Logo)
+
+- Added a new repo-local branding asset:
+  - `docs/assets/branding/flowmh-logo.svg`
+  - uses a hand-authored vector mark instead of a generated bitmap so the logo stays diffable, editable, and deterministic in git
+  - combines a rounded-square hardware-like card with a flowing spiral path to suggest local-plus-global movement without borrowing Apple trademarks
+- Integrated the mark into the repository front door:
+  - embedded the logo at the top of `README.md`
+  - kept the existing evidence-aware copy intact
+- Recorded the branding source-of-truth decision in `docs/manifest/03_decisions.md`.
+- Updated prompt routing/checklist tracking for the packet:
+  - `docs/implementation/checklists/01_plan.md`
+  - `docs/implementation/reports/prompt_execution_plan.md`
+  - `docs/implementation/00_status.md`
+
+Verify:
+
+```bash
+python3 - <<'PY'
+import xml.etree.ElementTree as ET
+ET.parse("docs/assets/branding/flowmh-logo.svg")
+print("svg-ok")
+PY
+qlmanage -t -s 1024 -o tmp/logo-preview docs/assets/branding/flowmh-logo.svg >/dev/null
+```
+
+Next:
+
+- Add dark/background-specific variants only if FlowMH starts using the logo outside the README or docs surfaces.

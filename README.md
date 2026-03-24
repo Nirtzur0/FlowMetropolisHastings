@@ -1,76 +1,46 @@
+<p align="center">
+  <img src="./docs/assets/branding/flowmh-logo.svg" alt="FlowMH logo" width="172">
+</p>
+
 # FlowMH
 
-JAX-first **Markovian Flow Matching (MFM)** research library for studying local/global MCMC on unnormalized targets.
+JAX-first Markovian Flow Matching for people who want sampler code they can actually read.
 
-FlowMH currently positions itself as a **testable**, **reproducible** sampler scaffold with local MALA moves, a flow-informed global MH step, paper-derived benchmark targets, and strong contract coverage. Its hard-target performance story is still under active audit and should be treated as a benchmark-in-progress rather than an established result.
+FlowMH is a research-oriented library for studying the combination of local MCMC, flow-informed global proposals, and adaptive tempering on unnormalized targets. It is strongest today as a reproducible, well-tested sampler scaffold. Its hard-target performance story is still a benchmark-in-progress.
 
-**Quick links:** [Docs index](./docs/INDEX.md) · [Overview](./docs/manifest/00_overview.md) · [Architecture](./docs/manifest/01_architecture.md) · [Testing](./docs/manifest/10_testing.md) · [Research audit](./docs/implementation/reports/repo_audit.md) · [Literature review](./docs/manifest/20_literature_review.md) · [CI](./.github/workflows/ci.yml) · [Contributing](./CONTRIBUTING.md) · [Changelog](./CHANGELOG.md) · [Paper (PDF)](./NeurIPS-2024-markovian-flow-matching-accelerating-mcmc-with-continuous-normalizing-flows-Paper-Conference.pdf)
+**Start here:** [Understanding FlowMH](./docs/explanation/understanding_flowmh.md) · [Docs Index](./docs/INDEX.md) · [Research Audit](./docs/implementation/reports/repo_audit.md) · [Literature Review](./docs/manifest/20_literature_review.md) · [NeurIPS 2024 paper PDF](./NeurIPS-2024-markovian-flow-matching-accelerating-mcmc-with-continuous-normalizing-flows-Paper-Conference.pdf)
 
-## What’s in the box
+> [!IMPORTANT]
+> FlowMH currently presents itself conservatively: correctness-focused, benchmark-aware, and explicit about what is implemented versus what is only claimed by the paper.
 
-- **MALA** (batched) for vector-valued targets: `flowmh.run_mala`
-- **MFM core loop**: ESS tempering + local MALA steps + flow-informed global MH steps: `flowmh.run_mfm`
-- **Continuous normalizing flow (CNF)** components used by the global kernel (`flowmh/flow/`)
-- **Checkpoint/resume** for long runs (pickle-based; intended for local use/tests)
-- Basic targets and utilities for testing/sanity checks (`flowmh/targets/`)
+## Why This Exists
 
-## Status
+Sampling from difficult unnormalized densities is awkward for two opposite reasons:
 
-This is an early, library-first MVP with a strong test/CI posture. The design docs are treated as source-of-truth for module boundaries and contracts. See `./docs/implementation/00_status.md` for the always-current execution snapshot.
+- purely local samplers can mix slowly across separated modes,
+- purely learned global proposals can look clever right up until they break detailed balance or become expensive to trust.
 
-Current research status:
-- sampler math and contract coverage are in good shape
-- paper-derived benchmark targets are now internalized
-- current reproduced benchmark evidence does **not** yet justify broad claims of superior hard-target performance
+FlowMH exists to make that tradeoff inspectable. It gives you a small JAX-first codebase where you can study:
 
-## Quickstart 🚀
+- batched MALA for local movement,
+- a CNF-backed global MH proposal,
+- ESS-based tempering,
+- artifact export and checkpoint/resume,
+- paper-derived benchmark targets and diagnostics.
 
-### Prerequisites
+It is here to make research sampler code less mysterious and slightly less temperamental.
 
-- Python **3.11+** (required by `pyproject.toml`)
-- JAX runtime (CPU install works out of the box via pip; accelerator installs are platform-specific)
+## What It Does
 
-### Install
+- Runs local MALA with a simple public API: `flowmh.run_mala`
+- Runs the full MFM loop with local steps, flow training, and global MH moves: `flowmh.run_mfm`
+- Exposes a CLI for config-driven runs and artifact export: `flowmh run --config ...`
+- Includes internal benchmark targets for 4-mode, 16-mode, Allen-Cahn, and LGCP audit runs
+- Ships with strong unit, integration, and e2e coverage around sampler math and contracts
 
-```bash
-python3 -m pip install -U pip
-python3 -m pip install -e .
-```
+## Quick Example
 
-For local development (lint/typecheck/tests):
-
-```bash
-python3 -m pip install -e ".[dev]"
-```
-
-### Run (minimal)
-
-#### 1) MALA on a standard normal
-
-```python
-import jax
-import jax.numpy as jnp
-
-from flowmh import MALAConfig, RunConfig, run_mala
-
-
-def log_prob(batch: jax.Array) -> jax.Array:
-    # batch: [n, dim] -> [n]
-    return -0.5 * jnp.sum(batch * batch, axis=-1)
-
-
-cfg = RunConfig(n_steps=1_000, n_chains=64, mala=MALAConfig(step_size=0.1))
-key = jax.random.PRNGKey(0)
-key, key_init = jax.random.split(key)
-
-init = jax.random.normal(key_init, shape=(cfg.n_chains, 2))
-out = run_mala(key=key, init_positions=init, log_prob_fn=log_prob, cfg=cfg)
-
-print(out.samples.shape)         # (n_steps, n_chains, dim)
-print(float(out.acceptance_rate))
-```
-
-#### 2) MFM core loop on a standard normal
+The shortest useful example is the full MFM loop on a standard normal target:
 
 ```python
 import jax
@@ -81,7 +51,6 @@ from flowmh.config import ESSTemperingConfig
 
 
 def log_prob(x: jax.Array) -> jax.Array:
-    # x: [dim] -> scalar
     return -0.5 * jnp.dot(x, x)
 
 
@@ -89,7 +58,7 @@ cfg = MFMConfig(
     n_steps=200,
     n_chains=32,
     dim=2,
-    kq=9,  # run one global step every (kq+1) iterations
+    kq=9,
     local_step_size=0.1,
     enable_tempering=True,
     tempering=ESSTemperingConfig(ess_frac=0.9),
@@ -97,132 +66,96 @@ cfg = MFMConfig(
     checkpoint_every=0,
 )
 
-out = run_mfm(key=jax.random.PRNGKey(0), target_log_prob=log_prob, cfg=cfg)
+out = run_mfm(
+    key=jax.random.PRNGKey(0),
+    target_log_prob=log_prob,
+    cfg=cfg,
+)
 
 print(out.samples.shape)  # (n_steps, n_chains, dim)
 print(out.betas.shape)    # (n_steps,)
 ```
 
-#### 3) CLI run with artifact export
+If you want the bigger picture before touching code, read [Understanding FlowMH](./docs/explanation/understanding_flowmh.md).
 
-Create a run config JSON (schema in `docs/reference/cli.md`), then run:
+## Installation
 
-```bash
-flowmh run --config path/to/config.json
-```
+Python `3.11+` is required.
 
-This writes:
-- `config.json`
-- `metrics.jsonl`
-- `samples.npz`
-
-## Usage
-
-### Public API
-
-The top-level package exports the primary entry points:
-
-- `flowmh.run_mala`, `flowmh.MALAConfig`, `flowmh.RunConfig`, `flowmh.MALAResult`
-- `flowmh.run_mfm`, `flowmh.MFMConfig`, `flowmh.MFMResult`
-- `flowmh.Target` (protocol for target distributions)
-
-See `./docs/manifest/04_api_contracts.md` for the contract-level view.
-
-### CLI
-
-FlowMH also provides a CLI entrypoint:
+Install the library:
 
 ```bash
-flowmh run --config path/to/config.json
+python3 -m pip install -U pip
+python3 -m pip install -e .
 ```
 
-### Checkpointing and resume (MFM)
+Install development tooling as well:
 
-`run_mfm` can write checkpoints when `cfg.checkpoint_dir` is set and `cfg.checkpoint_every > 0`.
-Checkpoints are stored as pickle files named like `mfm_step_000100.pkl` under that directory.
+```bash
+python3 -m pip install -e ".[dev]"
+```
 
-> [!WARNING]
-> Pickle is not safe to load from untrusted sources. This project’s checkpointing helper is intended for local use and tests.
+## How To Run
 
-Example:
+### Library API
+
+Run local MALA:
 
 ```python
 import jax
 import jax.numpy as jnp
 
-from flowmh import MFMConfig, run_mfm
+from flowmh import MALAConfig, RunConfig, run_mala
 
 
-def log_prob(x: jax.Array) -> jax.Array:
-    return -0.5 * jnp.dot(x, x)
+def log_prob(batch: jax.Array) -> jax.Array:
+    return -0.5 * jnp.sum(batch * batch, axis=-1)
 
 
-cfg = MFMConfig(
-    n_steps=300,
-    n_chains=32,
-    dim=2,
-    kq=9,
-    local_step_size=0.1,
-    checkpoint_dir="./checkpoints",
-    checkpoint_every=50,
-)
+cfg = RunConfig(n_steps=1_000, n_chains=64, mala=MALAConfig(step_size=0.1))
+key = jax.random.PRNGKey(0)
+key, key_init = jax.random.split(key)
+init = jax.random.normal(key_init, shape=(cfg.n_chains, 2))
 
-# Start a run (writes checkpoints every 50 steps)
-_ = run_mfm(key=jax.random.PRNGKey(0), target_log_prob=log_prob, cfg=cfg)
-
-# Resume from a checkpoint file path
-out2 = run_mfm(
-    key=jax.random.PRNGKey(1),
-    target_log_prob=log_prob,
-    cfg=cfg,
-    resume_from="./checkpoints/mfm_step_000100.pkl",
-)
+out = run_mala(key=key, init_positions=init, log_prob_fn=log_prob, cfg=cfg)
+print(out.samples.shape)
+print(float(out.acceptance_rate))
 ```
 
-## Development
+### CLI
 
-Commands below are exactly what CI runs (`./.github/workflows/ci.yml`):
+Create a JSON config and run:
 
 ```bash
-python3 -m pip install -e ".[dev]"
-
-ruff check .
-ruff format --check .
-pyright
-pytest
+flowmh run --config path/to/config.json
 ```
 
-### Test selection
-
-The test suite uses pytest markers (declared in `pyproject.toml`):
+Equivalent module invocation:
 
 ```bash
-pytest -m "unit and not slow"
-pytest -m integration
-pytest -m e2e
-pytest -m "not slow"
+python3 -m flowmh.cli run --config path/to/config.json
 ```
 
-### Pre-commit (optional)
+Successful runs write:
+
+- `config.json`
+- `metrics.jsonl`
+- `samples.npz`
+
+See [CLI Reference](./docs/reference/cli.md) for the config shape.
+
+### Contributor smoke path
+
+Run the quality gates:
 
 ```bash
-python3 -m pip install -e ".[dev]"
-pre-commit install
-```
-
-### Contributor quickstart
-
-Run this sequence from a clean checkout:
-
-```bash
-python3 -m pip install -e ".[dev]"
 ruff check .
 ruff format --check .
 pyright
 PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 pytest -q
 ```
 
-Smoke-run the canonical contributor example:
+Run the example script:
 
 ```bash
 python3 scripts/run_mfm_mixture_example.py
@@ -234,42 +167,126 @@ Run the paper-derived benchmark harness:
 python3 scripts/run_paper_benchmarks.py --benchmark mixture_4 --n-steps 128 --n-chains 128 --kq 99 --local-step-size 0.2 --trace-estimator exact
 ```
 
-Then read:
-- `./CONTRIBUTING.md` for contribution workflow and docs update requirements.
-- `./docs/manifest/09_runbook.md` for command map details.
-- `./docs/troubleshooting.md` for known local environment failures.
-- `./docs/implementation/00_status.md` and `./docs/implementation/03_worklog.md` for current execution context.
+What success looks like:
 
-## Repo docs model 📚
+- library examples return sample tensors and acceptance diagnostics,
+- CLI runs emit `config.json`, `metrics.jsonl`, and `samples.npz`,
+- the contributor quality gates finish green.
 
-Docs are intentionally split into two layers:
+## How It Works
 
-- `./docs/manifest/`: stable “what/why” (architecture, decisions, contracts)
-- `./docs/implementation/`: execution tracking (status, checklists, worklog)
+FlowMH combines three ideas:
 
-One notable convention: CI enforces **docs guardrails** when production code or tests change (see `./scripts/ci_guardrails.py` and `./docs/manifest/11_ci.md`).
+1. local MALA steps keep the chain honest and gradient-aware,
+2. a continuously trained vector field defines a CNF that proposes bigger global moves,
+3. ESS tempering changes the target gradually instead of demanding full difficulty up front.
 
-<details>
-<summary><strong>Project structure (high level)</strong></summary>
+The whole loop looks like this:
 
-```text
-flowmh/        # library code (samplers, kernels, flow, targets, diagnostics, checkpointing)
-tests/         # unit/integration/e2e suites (marker-driven)
-docs/          # manifest (stable) + implementation (tracking)
-scripts/       # CI guardrails + runnable examples
+```mermaid
+flowchart LR
+    A["Target log density"] --> B["Annealed target pi_beta"]
+    B --> C["Local MALA updates"]
+    C --> D["Train vector field on current particles"]
+    D --> E["CNF forward/inverse maps"]
+    E --> F["Global MH proposal (RWMH or IMH in base space)"]
+    F --> G["Accept or reject"]
+    G --> H["Samples, betas, losses, artifacts"]
 ```
 
-</details>
+The longer explanation, math, and code map live in [Understanding FlowMH](./docs/explanation/understanding_flowmh.md).
+
+## Common Workflows
+
+### I want to understand the method before I run anything
+
+Read:
+
+- [Understanding FlowMH](./docs/explanation/understanding_flowmh.md)
+- [Architecture](./docs/explanation/architecture.md)
+- [Research Audit](./docs/implementation/reports/repo_audit.md)
+
+### I want to run a small library example
+
+Use:
+
+- the MALA example above,
+- the MFM example above,
+- or `python3 scripts/run_mfm_mixture_example.py`
+
+### I want a config-driven run with saved artifacts
+
+Use:
+
+- `flowmh run --config ...`
+- then inspect [Interpret Outputs](./docs/how_to/interpret_outputs.md)
+
+### I want to reproduce the repository's current evidence
+
+Use:
+
+- `python3 scripts/run_paper_benchmarks.py ...`
+- [Research Audit](./docs/implementation/reports/repo_audit.md)
+- [Literature Review](./docs/manifest/20_literature_review.md)
+
+## Project Structure
+
+```text
+flowmh/
+  sampler/         orchestration entrypoints for MALA and MFM
+  kernels/         local and global MH transitions
+  flow/            vector field, CNF mechanics, and flow matching loss
+  tempering/       ESS-based annealing schedule
+  targets/         toy and paper-derived targets
+  diagnostics/     KSD, MMD, and benchmark helpers
+  artifacts/       CLI run artifact schemas and IO
+tests/             unit, integration, and e2e coverage
+scripts/           runnable examples and benchmark harnesses
+docs/              docs index, explanation pages, reference, and audits
+```
+
+## Troubleshooting And Docs Map
+
+- New here: [Docs Index](./docs/INDEX.md)
+- Install and first run: [Quickstart](./docs/getting_started/quickstart.md)
+- CLI config details: [CLI Reference](./docs/reference/cli.md)
+- Output interpretation: [Interpret Outputs](./docs/how_to/interpret_outputs.md)
+- Known environment issues: [Troubleshooting](./docs/troubleshooting.md)
+- Current engineering state: [Status](./docs/implementation/00_status.md) and [Worklog](./docs/implementation/03_worklog.md)
+
+## State Of The Evidence
+
+The current repo evidence supports these claims:
+
+- the core sampler math is implemented and tested carefully,
+- the library is useful as a research baseline and teaching scaffold,
+- the benchmark harness and paper-derived targets are wired into the repo.
+
+The current repo evidence does **not** yet support broad claims that FlowMH already outperforms local-only MALA on hard targets. The current benchmark verdict remains: promising method, conservative implementation posture, more empirical work needed.
 
 ## Contributing
 
-Use `./CONTRIBUTING.md` as the canonical contributor workflow.
-For every PR, run the quality gates, run the example script, and keep implementation tracking docs synchronized.
+Use [CONTRIBUTING.md](./CONTRIBUTING.md) as the canonical workflow.
 
-## Acknowledgments / References
+If you are changing code, the expected baseline is:
 
-- Cabezas, Sharrock, Nemeth (NeurIPS 2024), “Markovian Flow Matching: Accelerating MCMC with Continuous Normalizing Flows”. See the included PDF: `./NeurIPS-2024-markovian-flow-matching-accelerating-mcmc-with-continuous-normalizing-flows-Paper-Conference.pdf`.
+```bash
+ruff check .
+ruff format --check .
+pyright
+PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 pytest -q
+```
+
+## Citation And References
+
+Primary context:
+
+- Cabezas, Sharrock, Nemeth, *Markovian Flow Matching: Accelerating MCMC with Continuous Normalizing Flows* (NeurIPS 2024)
+- [Research Audit](./docs/implementation/reports/repo_audit.md)
+- [Literature Review](./docs/manifest/20_literature_review.md)
+
+If you use this repository academically, cite the original MFM paper and describe FlowMH as a separate implementation unless you have reproduced paper-level results in your own setup.
 
 ## License
 
-MIT. See `./LICENSE`.
+MIT. See [LICENSE](./LICENSE).

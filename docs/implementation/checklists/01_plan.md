@@ -1,5 +1,25 @@
 # Checklist: Plan (Prompt-01 PRD -> Acceptance Criteria)
 
+## Current Packet (2026-03-22 Branding)
+
+- [x] AC-L01: FlowMH has a deterministic, repo-local vector logo source.
+  - AC: `docs/assets/branding/flowmh-logo.svg` exists, is SVG-only, and remains legible on light backgrounds.
+  - Verify: `python3 - <<'PY'
+import xml.etree.ElementTree as ET
+ET.parse("docs/assets/branding/flowmh-logo.svg")
+print("svg-ok")
+PY`
+  - Files: `docs/assets/branding/flowmh-logo.svg`
+  - Docs: `docs/manifest/03_decisions.md`, `docs/implementation/00_status.md`, `docs/implementation/03_worklog.md`
+  - Alternatives: OpenAI Image API generation; rejected for this packet because `OPENAI_API_KEY` is not set and a repo-local SVG is deterministic/editable.
+
+- [x] AC-L02: The repo front door exposes the new logo without changing technical claims.
+  - AC: `README.md` embeds the logo near the title and keeps the evidence-aware messaging intact.
+  - Verify: Manual review of `README.md`; `qlmanage -t -s 1024 -o tmp/logo-preview docs/assets/branding/flowmh-logo.svg >/dev/null`
+  - Files: `README.md`
+  - Docs: `docs/implementation/00_status.md`, `docs/implementation/03_worklog.md`
+  - Alternatives: N/A
+
 ## Now (shape packet)
 
 - [x] AC-01: Core objective is fully specified and canonical in `docs/manifest/00_overview.md`.

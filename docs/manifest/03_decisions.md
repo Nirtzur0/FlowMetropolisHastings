@@ -76,3 +76,14 @@
 - **Consequences:**
   - CLI behavior and artifact shape are now test-enforced by e2e data-contract coverage.
   - Future CLI expansion should preserve schema-version discipline (`RunArtifactConfig.schema_version`).
+
+## ADR-0008: Repository Branding Uses a Hand-Authored SVG Source of Truth
+
+- **Context:** FlowMH had no reusable logo asset. The task required a premium repo mark with an Apple-like visual restraint, but the environment does not currently expose `OPENAI_API_KEY` for image-generation tooling and the README needs a deterministic asset that renders well in git-based workflows.
+- **Decision:** Add a hand-authored SVG logo under `docs/assets/branding/flowmh-logo.svg` and embed that vector asset directly in `README.md`.
+- **Alternatives considered:**
+  - Generate a bitmap logo via the OpenAI Image API. Rejected for this packet: blocked by missing local credentials and less deterministic for repo-native versioning.
+  - Commit only a raster PNG. Rejected: less editable, less scalable, and a weaker source-of-truth for future brand variants.
+- **Consequences:**
+  - The repo now has a single editable branding source that is reviewable in diff form.
+  - Future variants should derive from this SVG rather than becoming independent brand assets.

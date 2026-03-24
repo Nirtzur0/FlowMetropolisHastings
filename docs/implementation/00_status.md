@@ -5,12 +5,18 @@ This file is the always-current snapshot of project execution.
 ## Objective Check (Current Packet)
 
 - Intensity mode: `Standard`
-- Objective: execute a research-first audit of FlowMH against the NeurIPS 2024 MFM paper and current repo evidence.
-- This step advances objective by: grounding claims in literature, benchmark definitions, executable benchmark runs, and conservative public messaging.
-- Risks of misalignment: leaving the README and audit surfaces more ambitious than the reproduced evidence would mislead users about scientific benefit.
+- Objective: add a premium FlowMH logo and surface it on the repository front door without changing the repo's conservative evidence posture.
+- This step advances objective by: giving FlowMH a compact visual identity that matches the repo's precision-first README and keeps branding fully repo-local and editable.
+- Risks of misalignment: over-branding the project or introducing a flashy bitmap asset would make the repository feel more polished than its current evidence warrants and would be harder to maintain in git.
 
 ## Current State
 
+- [x] CodeWiki-style explanation page added and linked from the docs front door.
+  (`docs/explanation/understanding_flowmh.md`, `docs/INDEX.md`)
+- [x] README rewritten as a practical, evidence-aware project front page.
+  (`README.md`)
+- [x] Apple-inspired repo logo added as a deterministic SVG and surfaced on the README front door.
+  (`docs/assets/branding/flowmh-logo.svg`, `README.md`, `docs/manifest/03_decisions.md`)
 - [x] Research-first audit packet completed with literature review, full audit report, and conservative claim rewrite.
   (`checkbox.md`, `docs/implementation/reports/repo_audit.md`, `docs/manifest/20_literature_review.md`, `docs/implementation/reports/20_literature_review_log.md`, `docs/implementation/checklists/20_literature_review.md`, `README.md`)
 - [x] Internal paper benchmark substrate added for 4-mode, 16-mode, Allen-Cahn, and LGCP audit runs.
